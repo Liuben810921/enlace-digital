@@ -26,7 +26,7 @@ function init(){
  wrap('edProductOriginsRead',()=>read(A,{}));
  wrap('edDeliveryPersistAndInvalidate',(old,a)=>{const ok=old.apply(window,a);if(ok&&(a[0]===S||a[0]===O))saveEntities().then(()=>status('Guardado en la base principal.')).catch(e=>status('No se confirmó el guardado principal: '+e.message,true));return ok});
  wrap('edProductOriginsSave',(old,a)=>{const ok=old.apply(window,a);if(ok)saveAssociations().then(()=>status('Asociación guardada en la base principal.')).catch(e=>status('No se confirmó la asociación: '+e.message,true));return ok});
- const oldTab=window.adminTab;if(typeof oldTab==='function')window.adminTab=function(tab){if(tab==='delivery'){load().then(ok=>{if(ok)oldTab.call(window,tab)});return}return oldTab.apply(this,arguments)};
+ const oldTab=window.adminTab;if(typeof oldTab==='function')window.adminTab=function(tab){if(tab==='delivery'||tab==='inventory'){load().then(ok=>{if(ok)oldTab.call(window,tab)});return}return oldTab.apply(this,arguments)};
  const oldLogin=window.edLogin;if(typeof oldLogin==='function')window.edLogin=async function(){const r=await oldLogin.apply(this,arguments);if(edAdminAuthorized)await load();return r};
  if(edAdminAuthorized)load();
 }
