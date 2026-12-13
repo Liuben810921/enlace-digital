@@ -1349,6 +1349,32 @@ function edOfficialOtherDelivery(){
  '<button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialRecipientCheckout()">Volver</button>');
 }
 const ED_CUBA_MUNICIPIOS=Object.fromEntries(Object.entries({"Pinar del Río":"Consolación del Sur|Guane|La Palma|Los Palacios|Mantua|Minas de Matahambre|Pinar del Río|San Juan y Martínez|San Luis|Sandino|Viñales","Artemisa":"Alquízar|Artemisa|Bahía Honda|Bauta|Caimito|Candelaria|Guanajay|Güira de Melena|Mariel|San Antonio de los Baños|San Cristóbal","La Habana":"Arroyo Naranjo|Boyeros|Centro Habana|Cerro|Cotorro|Diez de Octubre|Guanabacoa|La Habana del Este|La Habana Vieja|La Lisa|Marianao|Playa|Plaza de la Revolución|Regla|San Miguel del Padrón","Mayabeque":"Batabanó|Bejucal|Güines|Jaruco|Madruga|Melena del Sur|Nueva Paz|Quivicán|San José de las Lajas|San Nicolás|Santa Cruz del Norte","Matanzas":"Calimete|Cárdenas|Ciénaga de Zapata|Colón|Jagüey Grande|Jovellanos|Limonar|Los Arabos|Martí|Matanzas|Pedro Betancourt|Perico|Unión de Reyes","Cienfuegos":"Abreus|Aguada de Pasajeros|Cienfuegos|Cruces|Cumanayagua|Lajas|Palmira|Rodas","Villa Clara":"Caibarién|Camajuaní|Cifuentes|Corralillo|Encrucijada|Manicaragua|Placetas|Quemado de Güines|Ranchuelo|Remedios|Sagua la Grande|Santa Clara|Santo Domingo","Sancti Spíritus":"Cabaiguán|Fomento|Jatibonico|La Sierpe|Sancti Spíritus|Taguasco|Trinidad|Yaguajay","Ciego de Ávila":"Baraguá|Bolivia|Chambas|Ciego de Ávila|Ciro Redondo|Florencia|Majagua|Morón|Primero de Enero|Venezuela","Camagüey":"Camagüey|Carlos Manuel de Céspedes|Esmeralda|Florida|Guáimaro|Jimaguayú|Minas|Najasa|Nuevitas|Santa Cruz del Sur|Sibanicú|Sierra de Cubitas|Vertientes","Las Tunas":"Amancio|Colombia|Jesús Menéndez|Jobabo|Las Tunas|Majibacoa|Manatí|Puerto Padre","Holguín":"Antilla|Báguanos|Banes|Cacocum|Calixto García|Cueto|Frank País|Gibara|Holguín|Mayarí|Moa|Rafael Freyre|Sagua de Tánamo|Urbano Noris","Granma":"Bartolomé Masó|Bayamo|Buey Arriba|Campechuela|Cauto Cristo|Guisa|Jiguaní|Manzanillo|Media Luna|Niquero|Pilón|Río Cauto|Yara","Santiago de Cuba":"Contramaestre|Guamá|Mella|Palma Soriano|San Luis|Santiago de Cuba|Segundo Frente|Songo-La Maya|Tercer Frente","Guantánamo":"Baracoa|Caimanera|El Salvador|Guantánamo|Imías|Maisí|Manuel Tames|Niceto Pérez|San Antonio del Sur|Yateras","Isla de la Juventud":"Isla de la Juventud"}).map(([k,v])=>[k,v.split('|')]));
+// Sugerencias iniciales y no exhaustivas de barrios y repartos de La Habana.
+const ED_CUBA_BARRIOS_HABANA={
+ "La Habana Vieja":"Belén|Catedral|Jesús María|Plaza Vieja|Prado|San Isidro|Santo Ángel|Tallapiedra",
+ "Centro Habana":"Barrio Chino|Cayo Hueso|Colón|Dragones|Los Sitios|Pueblo Nuevo",
+ "Cerro":"Atares|Ayestarán|Casino Deportivo|Martí|Palatino|Pilar|Santa Catalina|Villanueva",
+ "Diez de Octubre":"Acosta|Lawton|La Víbora|Luyanó|Mónaco|Santos Suárez|Sevillano|Tamarindo|Vista Alegre|Jesús del Monte",
+ "Arroyo Naranjo":"Adelaida|Aldabó|Arroyo Apolo|Callejas|Capri|Caturla|Delicias|El Calvario|El Lucero|El Retiro|Güinera|La Lira|La Esperanza|La Palma|Los Pinos|Mantilla|Managua|Párraga|Parcelación Moderna|Poey|Reparto Eléctrico|Santa Amalia|Víbora Park|Vieja Linda",
+ "Boyeros":"Abel Santamaría|Altahabana|Calabazar|Capdevila|El Globo|Fontanar|La Fortuna|Lutgardita|Mazorra|Mulgoba|Rancho Boyeros|Santiago de las Vegas|Wajay",
+ "La Habana del Este":"Alamar|Antonio Guiteras|Bacuranao|Boca Ciega|Campo Florido|Cojímar|El Mégano|Guanabo|Santa María del Mar|Tarará|Camilo Cienfuegos",
+ "Regla":"Casablanca|Regla",
+ "Guanabacoa":"Arango|Azotea|Barreras|De Beche|El Alecrín|La Gallega|La Lima|La Yuca|Los Mangos|Minas|Nalón|Peñalver|Pomo de Oro|Roble|Santa Fe|Valero|Villa Elena|Villa María|Vista Alegre|Chibás",
+ "San Miguel del Padrón":"Alturas de San Miguel|Barrio Obrero|California|Ciudamar|Diezmero|Dolores|El Lucero|Jacomino|Juanelo|La Cumbre|La Flora|La Rosita|Las Palmas|Luyanó|María Cristina|María Luisa|Martín Pérez|Monterrey|Reboredo|San Francisco de Paula|San Matías|Siboney|Tejas|Veracruz|Villa Alegre",
+ "Cotorro":"Alberro|Cuatro Caminos|Loma de Tierra|Lotería|Santa María del Rosario",
+ "Plaza de la Revolución":"Aldecoa|Carmelo|Colón|La Rampa|Nuevo Vedado|Plaza|Príncipe|Puentes Grandes|San Antonio Chiquito|Vedado",
+ "Playa":"Alturas de Belén|Alturas del Bosque|Almendares|Ampliación de Almendares|Atabey|Buenavista|Cubanacán|Flores|Jaimanitas|La Ceiba|La Sierra|Miramar|Náutico|Querejeta|Romerillo|Santa Fe|Siboney",
+ "Marianao":"Alturas de Belén|Alturas de La Salle|Belén|Clarisa|Cocosolo|Curazao|Finlay|Husillo|Jesús María|Larrazábal|Los Ángeles|Los Pocitos|Los Quemados|Martínez Prieto|Nogueiras|Pogolotti|Redención|Santa Felicia|Sanguily|Zamora|CUJAE",
+ "La Lisa":"Abreu Fontán|Arroyo Arenas|Balcón de La Lisa|Bello 26|Barrio Nuevo|El Cano|Elena|Guatao|La Concepción|La Corea|La Línea|La Coronela|Novoa|Palenque|Punta Brava|San Agustín|San Rafael|Sans Souci|Valle Grande"
+};
+function edUpdateNeighborhoodSuggestions(prefix){
+ if(prefix!=='official')return;
+ const list=document.getElementById(prefix+'NeighborhoodSuggestions');
+ const municipality=document.getElementById(prefix+'Municipality')?.value||'';
+ if(!list)return;
+ list.innerHTML=(ED_CUBA_BARRIOS_HABANA[municipality]||[]).map(name=>'<option value="'+esc(name)+'"></option>').join('');
+}
+
 function edProvinceMunicipalityFields(prefix){
  const options=Object.keys(ED_CUBA_MUNICIPIOS).map(p=>'<option value="'+esc(p)+'"'+(p==='La Habana'?' selected':'')+'>'+esc(p)+'</option>').join('');
  return '<div class="field"><label for="'+prefix+'Province">Provincia *</label><select required id="'+prefix+'Province" autocomplete="address-level1" onchange="edMunicipalitiesChange(this.dataset.prefix)" data-prefix="'+prefix+'">'+options+'</select></div>'+
@@ -1358,6 +1384,7 @@ function edMunicipalitiesChange(prefix){
  const province=document.getElementById(prefix+'Province')?.value,select=document.getElementById(prefix+'Municipality');
  if(!select)return;
  select.innerHTML='<option value="">Seleccionar municipio</option>'+(ED_CUBA_MUNICIPIOS[province]||[]).map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
+ edUpdateNeighborhoodSuggestions(prefix);
 }
 function edOfficialRecipientEdit(id){
  if(!edCustomerProfile)return edOfficialCustomerLogin();
@@ -1813,7 +1840,7 @@ function officialCustomerSignup(){
  '<div id="officialAddressFields">'+
  '<p class="note">Tu dirección habitual se guardará en tu cuenta para futuras compras.</p>'+
  edProvinceMunicipalityFields('official')+
- '<div class="field"><label>Barrio / reparto (opcional)</label><input id="officialNeighborhood"></div>'+
+ '<div class="field"><label for="officialNeighborhood">Barrio / reparto (opcional)</label><input id="officialNeighborhood" list="officialNeighborhoodSuggestions" autocomplete="address-level3"><datalist id="officialNeighborhoodSuggestions"></datalist><div class="note">Sugerencias según municipio; también puedes escribir el nombre si no aparece.</div></div>'+
  '<div class="field"><label>Dirección completa *</label><input id="officialStreet" autocomplete="street-address"></div>'+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="officialGps">Coordenadas GPS (opcional)</label><input id="officialGps" autocomplete="off" placeholder="Pega latitud, longitud o el enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+'</div>'+
  '<div class="field"><label for="officialEmail">Correo electrónico (opcional, recomendado)</label><input id="officialEmail" type="email" autocomplete="email" aria-describedby="officialEmailAdvice"><div id="officialEmailAdvice" role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #d69a28;border-radius:9px;background:#fff4d9;color:#65400b;font-size:13px;line-height:1.45">💡 <strong>Te recomendamos añadir tu correo.</strong> Una vez verificado, te ayudará a recuperar el acceso a tu cuenta si olvidas la contraseña. Puedes registrarte sin correo.</div></div>'+
