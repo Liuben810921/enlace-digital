@@ -420,7 +420,7 @@ Deno.serve(async (req: Request) => {
         return reply(200, pending("ROAD_ROUTE_NOT_AVAILABLE"), cors);
       }
       freshRoutes.push({
-        originId: point.id, originName: point.name, km: meters / 1000, billableKm: Math.max(3, Math.round(meters / 1000)), durationSeconds: seconds,
+        originId: point.id, originName: point.name, km: meters / 1000, billableKm: Math.max(3, Math.round(meters / 1000)), durationSeconds: Math.round(seconds),
         provider: "Geoapify", status: routePrecision === "street" ? "approximate" : "verified",
         precision: routePrecision
       });
