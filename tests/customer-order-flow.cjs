@@ -13,6 +13,7 @@ let rendered='',requests=[],stock={removed:0,adjusted:0};
 const recipient={id:7,nombre:'Entrega Uno',telefono:'+5350000001',provincia:'La Habana',municipio:'Playa',barrio:'Vedado',direccion:'Calle Uno 100',referencias:''};
 const ctx={
  ED_CUSTOMER_STAGING_MODE:false,
+ ED_CUSTOMER_MAIN_ROUTING_ENABLED:true,
  document:{getElementById:el},cart:[{id:5,qty:2,color:'Azul'}],
  state:{products:[{id:5,name:'Equipo',price:100}]},
  edCustomerSession:{token:'x'},edCustomerProfile:{nombre:'Comprador Uno',residencia:'extranjero'},
