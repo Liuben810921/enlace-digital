@@ -1372,7 +1372,7 @@ function edUpdateNeighborhoodSuggestions(prefix){
  const list=document.getElementById(prefix+'NeighborhoodSuggestions');
  const municipality=document.getElementById(prefix+'Municipality')?.value||'';
  if(!list)return;
- list.innerHTML=(ED_CUBA_BARRIOS_HABANA[municipality]||[]).map(name=>'<option value="'+esc(name)+'"></option>').join('');
+ list.innerHTML=(ED_CUBA_BARRIOS_HABANA[municipality]||'').split('|').filter(Boolean).map(name=>'<option value="'+esc(name)+'"></option>').join('');
 }
 
 function edProvinceMunicipalityFields(prefix){
