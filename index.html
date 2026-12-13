@@ -1383,7 +1383,6 @@ function edProvinceMunicipalityFields(prefix){
 function edMunicipalitiesChange(prefix){
  const province=document.getElementById(prefix+'Province')?.value,select=document.getElementById(prefix+'Municipality');
  if(!select)return;
- select.onchange=()=>edUpdateNeighborhoodSuggestions(prefix);
  select.innerHTML='<option value="">Seleccionar municipio</option>'+(ED_CUBA_MUNICIPIOS[province]||[]).map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
  edUpdateNeighborhoodSuggestions(prefix);
 }
@@ -1849,6 +1848,7 @@ function officialCustomerSignup(){
  '<div class="field"><label>Repetir contraseña *</label><input id="officialPasswordConfirm" type="password" autocomplete="new-password"></div>'+
  '<button id="officialSignupBtn" class="primary" style="width:100%" onclick="submitOfficialCustomerSignup()">Crear cuenta</button><p class="note" id="officialSignupStatus" role="status"></p>');
  edMunicipalitiesChange('official');
+ document.getElementById('officialMunicipality')?.addEventListener('change',()=>edUpdateNeighborhoodSuggestions('official'));
  edSignupResidenceChange();
 }
 async function submitOfficialCustomerSignup(){
