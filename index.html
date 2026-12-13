@@ -1714,8 +1714,19 @@ async function edMainRouteCheckoutCalculate(){
   if(quoteData.status!=='CALCULATED')return pending('Ruta guardada, pero '+quoteData.reason);
   const moneyCUP=value=>Number(value).toLocaleString('es-ES');
   if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
-  const quote='Costo para mensajero: '+moneyCUP(quoteData.messengerCostCUP)+' CUP · Cliente paga: '+moneyCUP(quoteData.customerShippingCUP)+' CUP · ENLACE DIGITAL asume: '+moneyCUP(quoteData.companyShippingExpenseCUP)+' CUP'+(quoteData.tariffType==='special'?' · tarifa especial':' · tarifa regular')+'.';
-  output.textContent=(approximate?'RUTA VIAL APROXIMADA · ':'RUTA VIAL REAL · ')+routes.map(r=>r.originName+': '+(r.billableKm??Math.max(3,Math.round(Number(r.km))))+' km para el cálculo ('+Number(r.km).toFixed(2)+' km estimados)'+(r.durationSeconds?' · '+Math.round(r.durationSeconds/60)+' min estimados':'')).join(' | ')+' · '+quote+' · Destino reconocido: '+result.destination.formatted+(approximate?' · Referencia de calle; el portal exacto no quedó confirmado.':'')+(result.cache?.reused?' · Se reutilizó la distancia guardada de esta dirección.':result.cache?.calculated?' · Distancia guardada para futuras compras.':'')+' · Este desglose queda adjunto a la revisión de prueba; no crea pedido ni cobra.';
+  const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
+  if(output){
+   const distanceLine=document.createElement('span');
+   distanceLine.textContent='Distancia aproximada: '+approximateKm+' km';
+   const priceLine=document.createElement('strong');
+   priceLine.textContent=quoteData.shippingFree?'Entrega: Gratis':'Precio de entrega: '+moneyCUP(quoteData.customerShippingCUP)+' CUP';
+   priceLine.style.display='block';
+   priceLine.style.marginTop='6px';
+   priceLine.style.color='#000';
+   priceLine.style.fontWeight='800';
+   priceLine.style.fontSize='1.15em';
+   output.replaceChildren(distanceLine,priceLine);
+  }
   return true;
  }catch(e){return pending(String(e?.message||'Servicio de rutas no disponible.'))}
  finally{if(button)button.disabled=false}
