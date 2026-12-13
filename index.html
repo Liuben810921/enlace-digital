@@ -1503,7 +1503,9 @@ function edDeliverySaveCheckoutPreparation(){
   const after=[localStorage.getItem('enlace_demo_v1'),localStorage.getItem(ED_PRODUCT_ORIGINS_KEY),localStorage.getItem(ED_DELIVERY_ORIGINS_KEY),localStorage.getItem(ED_DELIVERY_SUPPLIERS_KEY),edDeliveryContextRevision()];
   if(after.some((value,i)=>value!==dependenciesBefore[i]))return alert('Las dependencias cambiaron durante la preparación. Revisa nuevamente.');
  }catch(e){return alert('No se pudieron comprobar las dependencias.')}
- const draft={version:1,status:'PENDIENTE',assignments,createdAt:new Date().toISOString()};
+ const quote=review.deliveryQuote;
+ const deliveryQuote=quote&&Number.isSafeInteger(quote.approximateKm)&&quote.approximateKm>=0&&Number.isFinite(Number(quote.messengerCostCUP))&&Number.isFinite(Number(quote.customerShippingCUP))?{approximateKm:quote.approximateKm,messengerCostCUP:Number(quote.messengerCostCUP),customerShippingCUP:Number(quote.customerShippingCUP),companyShippingExpenseCUP:Number(quote.companyShippingExpenseCUP),shippingFree:quote.shippingFree===true,tariffType:quote.tariffType,calculatedAt:quote.calculatedAt}:null;
+ const draft={version:1,status:'PENDIENTE',assignments,deliveryQuote,createdAt:new Date().toISOString()};
  try{
   const encoded=JSON.stringify(draft);
   localStorage.setItem(ED_CHECKOUT_PREPARATION_DRAFT_KEY,encoded);
@@ -1526,7 +1528,10 @@ function edDeliveryLoadCheckoutPreparation(){
   const product=state.products.find(p=>String(p.id)===item.productId);
   return {name:product.name||item.productId,qty:item.qty,color:item.color,origin:origins.find(o=>o.id===item.originId)?.name||item.originId};
  });
- output.textContent='PENDIENTE · Preparación del checkout: '+lines.map(x=>x.name+(x.color?' ('+x.color+')':'')+' × '+x.qty+' → '+x.origin).join(' | ')+'. Selecciones verificadas en este momento; sin reserva, pedido ni tarifa.';
+ const quote=draft.deliveryQuote&&Number.isSafeInteger(draft.deliveryQuote.approximateKm)&&Number.isFinite(Number(draft.deliveryQuote.customerShippingCUP))&&Number.isFinite(Number(draft.deliveryQuote.messengerCostCUP))?draft.deliveryQuote:null;
+ const money=value=>Number(value).toLocaleString('es-ES');
+ const quoteSummary=quote?' · Distancia aproximada: '+quote.approximateKm+' km · Cliente paga: '+(quote.shippingFree?'Gratis':money(quote.customerShippingCUP)+' CUP')+' · Costo interno del mensajero: '+money(quote.messengerCostCUP)+' CUP':' · Sin cálculo de mensajería guardado';
+ output.textContent='PENDIENTE · Preparación del checkout: '+lines.map(x=>x.name+(x.color?' ('+x.color+')':'')+' × '+x.qty+' → '+x.origin).join(' | ')+quoteSummary+'. Selecciones verificadas en este momento; sin reserva ni pedido.';
  return true;
 }
 function edDeliveryCheckoutAssignmentsValidate(assignments){
@@ -1713,8 +1718,8 @@ async function edMainRouteCheckoutCalculate(){
   const quoteData=edStagingDeliveryQuote(selectedProducts,routes,state.deliveryTariff||{normalCupPerKm:200,specialCupPerKm:null});
   if(quoteData.status!=='CALCULATED')return pending('Ruta guardada, pero '+quoteData.reason);
   const moneyCUP=value=>Number(value).toLocaleString('es-ES');
-  if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
-  const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
+  if(edSimulatedCheckoutReview)const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
+  if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,approximateKm,destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
   if(output){
    const distanceLine=document.createElement('span');
    distanceLine.textContent='Distancia aproximada: '+approximateKm+' km';
