@@ -16,10 +16,8 @@ test('builds one atomic supplier plus multiple linked warehouse creations',()=>{
  assert.deepEqual(changes[1].links,[{target_kind:'supplier',target_id:supplierId}]);
  assert.equal(changes[2].payload.supplierId,supplierId);
 });
-test('allows creating a supplier before its warehouse details are known',()=>{
- const changes=build({supplierId,name:'Proveedor Uno'});
- assert.equal(changes.length,1);
- assert.equal(changes[0].kind,'supplier');
+test('requires the supplier main warehouse details at creation',()=>{
+ assert.throws(()=>build({supplierId,name:'Proveedor Uno'}),/Añade el almacén principal con nombre, municipio y dirección/);
 });
 test('rejects partial address data before making any batch',()=>{
  assert.throws(()=>build({supplierId,name:'Proveedor Uno',warehouses:[{id:warehouses[0].id,name:'',municipality:'Playa',address:''}]}),/Completa nombre, municipio y dirección/);
