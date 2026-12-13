@@ -40,16 +40,16 @@ function streetReferenceMatchesMunicipality(place: any, municipality: string) {
   return false;
 }
 function addressCandidates(address: string, municipality: string) {
-  const building = address.match(/\\bedificio\\s*(?:no\\.?\\s*)?#?\\s*(\\d+[a-z]?)\\b/i);
-  const streetName = address.match(/\\bjos[eé]\\s+a\\.?\\s*cortina\\b/i)?.[0] ??
-    address.match(/\\b(?:calle|calzada|avenida|ave\\.?|carretera)\\s+[^,;]+?(?=\\s+(?:edificio|edif\\.?|apto\\.?|apartamento|entre)\\b|[,;]|$)/i)?.[0] ?? "";
-  const neighborhood = address.match(/\\b(v[ií]bora|santos su[aá]rez|lawton|luyan[oó]|sevillano|vista alegre|tamarindo|jes[uú]s del monte|acosta)\\b/i)?.[0] ?? "";
-  const intersection = address.match(/\\bentre\\s+(.+?)\\s+y\\s+([^,;.]+)/i);
+  const building = address.match(/\bedificio\s*(?:no\.?\s*)?#?\s*(\d+[a-z]?)\b/i);
+  const streetName = address.match(/\bjos[eé]\s+a\.?\s*cortina\b/i)?.[0] ??
+    address.match(/\b(?:calle|calzada|avenida|ave\.?|carretera)\s+[^,;]+?(?=\s+(?:edificio|edif\.?|apto\.?|apartamento|entre)\b|[,;]|$)/i)?.[0] ?? "";
+  const neighborhood = address.match(/\b(v[ií]bora|santos su[aá]rez|lawton|luyan[oó]|sevillano|vista alegre|tamarindo|jes[uú]s del monte|acosta)\b/i)?.[0] ?? "";
+  const intersection = address.match(/\bentre\s+(.+?)\s+y\s+([^,;.]+)/i);
   const clean = address
-    .replace(/\\b(?:apto\\.?|apartamento|interior)\\s*#?\\s*[\\w-]+/gi, " ")
-    .replace(/\\bentre\\b[\\s\\S]*$/i, " ")
-    .replace(/\\bedificio\\b/gi, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/\b(?:apto\.?|apartamento|interior)\s*#?\s*[\w-]+/gi, " ")
+    .replace(/\bentre\b[\s\S]*$/i, " ")
+    .replace(/\bedificio\b/gi, " ")
+    .replace(/\s+/g, " ")
     .trim();
   const candidates: URLSearchParams[] = [];
   const seen = new Set<string>();
