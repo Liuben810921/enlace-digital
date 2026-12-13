@@ -1378,7 +1378,7 @@ function edUpdateNeighborhoodSuggestions(prefix){
 function edProvinceMunicipalityFields(prefix){
  const options=Object.keys(ED_CUBA_MUNICIPIOS).map(p=>'<option value="'+esc(p)+'"'+(p==='La Habana'?' selected':'')+'>'+esc(p)+'</option>').join('');
  return '<div class="field"><label for="'+prefix+'Province">Provincia *</label><select required id="'+prefix+'Province" autocomplete="address-level1" onchange="edMunicipalitiesChange(this.dataset.prefix)" data-prefix="'+prefix+'">'+options+'</select></div>'+
- '<div class="field"><label for="'+prefix+'Municipality">Municipio *</label><select required id="'+prefix+'Municipality" autocomplete="address-level2"></select></div>';
+ '<div class="field"><label for="'+prefix+'Municipality">Municipio *</label><select required id="'+prefix+'Municipality" autocomplete="address-level2" onchange="edUpdateNeighborhoodSuggestions(this.dataset.prefix)" data-prefix="'+prefix+'"></select></div>';
 }
 function edMunicipalitiesChange(prefix){
  const province=document.getElementById(prefix+'Province')?.value,select=document.getElementById(prefix+'Municipality');
