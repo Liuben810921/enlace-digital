@@ -1718,7 +1718,7 @@ async function edMainRouteCheckoutCalculate(){
   const quoteData=edStagingDeliveryQuote(selectedProducts,routes,state.deliveryTariff||{normalCupPerKm:200,specialCupPerKm:null});
   if(quoteData.status!=='CALCULATED')return pending('Ruta guardada, pero '+quoteData.reason);
   const moneyCUP=value=>Number(value).toLocaleString('es-ES');
-  if(edSimulatedCheckoutReview)const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
+  const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
   if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,approximateKm,destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
   if(output){
    const distanceLine=document.createElement('span');
