@@ -1492,8 +1492,20 @@ function edDeliverySaveCheckoutPreparation(){
  if(lines.some(x=>!x.product)||!lines.length)return alert('Carrito no válido.');
  const current=edDeliveryCheckoutPreview(lines),choices=current.preparation?.choices||[];
  if(choices.length!==lines.length)return alert('No se pudieron verificar los almacenes.');
- const assignments=edDeliverySelectedPreparation(choices);
- if(!assignments||!edDeliveryCheckoutAssignmentsValidate(assignments))return alert('Selección, asociaciones o inventario no válidos. Revisa la preparación.');
+ if(ED_CUSTOMER_MAIN_ROUTING_ENABLED&&(!review.deliveryQuote||!Array.isArray(review.deliveryQuote.routeOrigins)||!review.deliveryQuote.routeOrigins.length))return alert('Calcula la distancia de entrega antes de guardar la preparación.');
+ let assignments;
+ if(ED_CUSTOMER_MAIN_ROUTING_ENABLED){
+  const routedOrigins=new Map(review.deliveryQuote.routeOrigins.filter(route=>route&&typeof route.originId==='string'&&Number.isFinite(Number(route.km))).map(route=>[route.originId,Number(route.km)]));
+  assignments=choices.map(choice=>{
+   const options=choice.options.filter(option=>routedOrigins.has(option.id));
+   if(!options.length)return null;
+   const selected=[...options].sort((a,b)=>routedOrigins.get(b.id)-routedOrigins.get(a.id)||a.id.localeCompare(b.id))[0];
+   return {productId:choice.productId,color:choice.color,qty:choice.qty,originId:selected.id};
+  });
+  if(assignments.some(item=>!item))return alert('No se pudo asignar automáticamente el almacén de salida de cada producto. Revisa sus asociaciones.');
+ }else assignments=edDeliverySelectedPreparation(choices);
+ if(!assignments)return alert('Selecciona un almacén para cada producto antes de guardar.');
+ if(!edDeliveryCheckoutAssignmentsValidate(assignments))return alert('La asociación o las existencias cambiaron. Revisa la preparación.');
  for(const item of assignments){
   const product=state.products.find(p=>p.id===item.productId);
   if(!product||!canOrder(product,item.qty,item.color||undefined))return alert('Existencias insuficientes o producto no disponible.');
@@ -1719,7 +1731,7 @@ async function edMainRouteCheckoutCalculate(){
   if(quoteData.status!=='CALCULATED')return pending('Ruta guardada, pero '+quoteData.reason);
   const moneyCUP=value=>Number(value).toLocaleString('es-ES');
   const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
-  if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,approximateKm,destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
+  if(edSimulatedCheckoutReview)edSimulatedCheckoutReview.deliveryQuote={...quoteData,approximateKm,routeOrigins:routes.map(route=>({originId:String(route.originId),km:Number(route.km),billableKm:Number(route.billableKm??Math.max(3,Math.round(Number(route.km))))})),destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
   if(output){
    const distanceLine=document.createElement('span');
    distanceLine.textContent='Distancia aproximada: '+approximateKm+' km';
