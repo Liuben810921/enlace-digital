@@ -1,17 +1,5 @@
-import blocks from "./playa-blocks.mjs";
-import { isGeocodedPlaceUsable, normalizedPlaceName, parseStreet, streetKey } from "./place-validation.mjs";
-
-export function blockLocation(destination) {
-  if (normalizedPlaceName(destination.municipality) !== "playa") return null;
-  const { key, street, cross } = parseStreet(destination.address);
-  if (!cross.length || ![key, ...cross].every(x => /^\d+[a-z]?$/.test(x))) return null;
-  const lookup = cross.length === 1 ? [key, cross[0]].sort() : [key, ...cross.slice().sort()];
-  const point = blocks[lookup.join("/")];
-  if (!point) return null;
-  const [lat, lon] = point;
-  const label = cross.length === 1 ? " y " + cross[0] : " entre " + cross.join(" y ");
-  return {lat, lon, formatted: street + label + ", Playa, La Habana", precision: "street"};
-}
+import { isGeocodedPlaceUsable, parseStreet, normalizedPlaceName, streetKey } from "./place-validation.mjs";
+export { localDestination as blockLocation } from "./place-validation.mjs";
 
 function queries(destination, parsed) {
   const {municipality, neighborhood, address} = destination;
@@ -35,9 +23,10 @@ function queries(destination, parsed) {
 }
 
 function streetMatches(key, place) {
-  const actual = streetKey(place.street || (place.result_type === "street" ? place.name || place.address_line1 : ""));
+  const names = String(place.street || (place.result_type === "street" ? place.name || place.address_line1 : "") || "").split(/[();]/).map(streetKey);
+  if (key && names.includes(key)) return true;
+  const actual = names[0];
   if (!key || !actual) return false;
-  if (key === actual) return true;
   // An abbreviated local name may omit given names (e.g. a surname only).
   return key.length >= 5 && !/\d/.test(key) && actual.endsWith(" " + key);
 }
@@ -80,7 +69,7 @@ export async function geocode(destination, apiKey, fetcher = fetch) {
     const batches = await Promise.all(jobs.splice(0, 2).map(attempt));
     for (const candidate of batches.flat()) {
       if (!candidate || !streetMatches(parsed.key, candidate)) continue;
-      if (isGeocodedPlaceUsable(candidate, "address", destination.municipality) &&
+      if (parsed.house && isGeocodedPlaceUsable(candidate, "address", destination.municipality) &&
           (!parsed.house || normalizedPlaceName(candidate.housenumber) === normalizedPlaceName(parsed.house))) {
         return {place:candidate, precision:"address"};
       }

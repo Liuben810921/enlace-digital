@@ -1280,15 +1280,17 @@ function edEditHabitualAddress(){
  const c=edCustomerProfile||{};
  if(c.residencia!=='cuba')return edRenderCustomerRecipients();
  modal('<h2>Mi dirección habitual</h2><p class="note">Guarda aquí tu dirección personal en Cuba. No es un destinatario adicional.</p>'+
- [['Provincia','Province',c.provincia],['Municipio','Municipality',c.municipio],['Barrio / reparto (opcional)','Neighborhood',c.barrio],['Dirección completa','Street',c.direccion_habitual]].map(([label,key,value])=>'<div class="field"><label>'+label+'</label><input id="edHome'+key+'" value="'+esc(value||'')+'"></div>').join('')+
+ [['Provincia','Province',c.provincia],['Municipio','Municipality',c.municipio],['Barrio / reparto (opcional)','Neighborhood',c.barrio],['Dirección completa','Street',c.direccion_habitual]].map(([label,key,value])=>'<div class="field"><label>'+label+'</label>'+(key==='Neighborhood'?edNeighborhoodInput('edHome',value||''):'<input id="edHome'+key+'" value="'+esc(value||'')+'">')+'</div>').join('')+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="edHomeGps">Coordenadas GPS (opcional)</label><input id="edHomeGps" autocomplete="off" placeholder="Pega coordenadas o enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+
  '<button class="primary" style="width:100%" id="edHomeSave" onclick="edSaveHabitualAddress()">Guardar dirección</button><p class="note" id="edHomeStatus" role="status"></p>');
+ for(const key of ['Province','Municipality'])document.getElementById('edHome'+key).addEventListener('input',()=>edUpdateNeighborhoodSuggestions('edHome'));
+ edUpdateNeighborhoodSuggestions('edHome');
 }
 async function edSaveHabitualAddress(){
  if(edCustomerProfile?.residencia!=='cuba')return edRenderCustomerRecipients();
  const v=k=>document.getElementById('edHome'+k).value.trim();
  const gpsRaw=document.getElementById('edHomeGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const address={province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),street:v('Street'),...(coordinates?{coordinates}:{})};
+ const address={province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),street:edHavanaStreet(v('Province'),v('Street')),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edHomeStatus'),btn=document.getElementById('edHomeSave');
  if(address.province.length<2||address.municipality.length<2||address.street.length<8){status.textContent='Completa provincia, municipio y dirección.';return}
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
@@ -1365,36 +1367,46 @@ function edOfficialOtherDelivery(){
  '<button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialRecipientCheckout()">Volver</button>');
 }
 const ED_CUBA_MUNICIPIOS=Object.fromEntries(Object.entries({"Pinar del Río":"Consolación del Sur|Guane|La Palma|Los Palacios|Mantua|Minas de Matahambre|Pinar del Río|San Juan y Martínez|San Luis|Sandino|Viñales","Artemisa":"Alquízar|Artemisa|Bahía Honda|Bauta|Caimito|Candelaria|Guanajay|Güira de Melena|Mariel|San Antonio de los Baños|San Cristóbal","La Habana":"Arroyo Naranjo|Boyeros|Centro Habana|Cerro|Cotorro|Diez de Octubre|Guanabacoa|La Habana del Este|La Habana Vieja|La Lisa|Marianao|Playa|Plaza de la Revolución|Regla|San Miguel del Padrón","Mayabeque":"Batabanó|Bejucal|Güines|Jaruco|Madruga|Melena del Sur|Nueva Paz|Quivicán|San José de las Lajas|San Nicolás|Santa Cruz del Norte","Matanzas":"Calimete|Cárdenas|Ciénaga de Zapata|Colón|Jagüey Grande|Jovellanos|Limonar|Los Arabos|Martí|Matanzas|Pedro Betancourt|Perico|Unión de Reyes","Cienfuegos":"Abreus|Aguada de Pasajeros|Cienfuegos|Cruces|Cumanayagua|Lajas|Palmira|Rodas","Villa Clara":"Caibarién|Camajuaní|Cifuentes|Corralillo|Encrucijada|Manicaragua|Placetas|Quemado de Güines|Ranchuelo|Remedios|Sagua la Grande|Santa Clara|Santo Domingo","Sancti Spíritus":"Cabaiguán|Fomento|Jatibonico|La Sierpe|Sancti Spíritus|Taguasco|Trinidad|Yaguajay","Ciego de Ávila":"Baraguá|Bolivia|Chambas|Ciego de Ávila|Ciro Redondo|Florencia|Majagua|Morón|Primero de Enero|Venezuela","Camagüey":"Camagüey|Carlos Manuel de Céspedes|Esmeralda|Florida|Guáimaro|Jimaguayú|Minas|Najasa|Nuevitas|Santa Cruz del Sur|Sibanicú|Sierra de Cubitas|Vertientes","Las Tunas":"Amancio|Colombia|Jesús Menéndez|Jobabo|Las Tunas|Majibacoa|Manatí|Puerto Padre","Holguín":"Antilla|Báguanos|Banes|Cacocum|Calixto García|Cueto|Frank País|Gibara|Holguín|Mayarí|Moa|Rafael Freyre|Sagua de Tánamo|Urbano Noris","Granma":"Bartolomé Masó|Bayamo|Buey Arriba|Campechuela|Cauto Cristo|Guisa|Jiguaní|Manzanillo|Media Luna|Niquero|Pilón|Río Cauto|Yara","Santiago de Cuba":"Contramaestre|Guamá|Mella|Palma Soriano|San Luis|Santiago de Cuba|Segundo Frente|Songo-La Maya|Tercer Frente","Guantánamo":"Baracoa|Caimanera|El Salvador|Guantánamo|Imías|Maisí|Manuel Tames|Niceto Pérez|San Antonio del Sur|Yateras","Isla de la Juventud":"Isla de la Juventud"}).map(([k,v])=>[k,v.split('|')]));
-// Sugerencias iniciales y no exhaustivas de barrios y repartos de La Habana.
+// Nombres locales y topónimos de OpenStreetMap. Siempre se permite escribir otro barrio.
 const ED_CUBA_BARRIOS_HABANA={
- "La Habana Vieja":"Belén|Catedral|Jesús María|Plaza Vieja|Prado|San Isidro|Santo Ángel|Tallapiedra",
- "Centro Habana":"Barrio Chino|Cayo Hueso|Colón|Dragones|Los Sitios|Pueblo Nuevo",
- "Cerro":"Atares|Ayestarán|Casino Deportivo|Martí|Palatino|Pilar|Santa Catalina|Villanueva",
- "Diez de Octubre":"Acosta|Lawton|La Víbora|Luyanó|Mónaco|Santos Suárez|Sevillano|Tamarindo|Vista Alegre|Jesús del Monte",
- "Arroyo Naranjo":"Adelaida|Aldabó|Arroyo Apolo|Callejas|Capri|Caturla|Delicias|El Calvario|El Lucero|El Retiro|Güinera|La Lira|La Esperanza|La Palma|Los Pinos|Mantilla|Managua|Párraga|Parcelación Moderna|Poey|Reparto Eléctrico|Santa Amalia|Víbora Park|Vieja Linda",
- "Boyeros":"Abel Santamaría|Altahabana|Calabazar|Capdevila|El Globo|Fontanar|La Fortuna|Lutgardita|Mazorra|Mulgoba|Rancho Boyeros|Santiago de las Vegas|Wajay",
- "La Habana del Este":"Alamar|Antonio Guiteras|Bacuranao|Boca Ciega|Campo Florido|Cojímar|El Mégano|Guanabo|Santa María del Mar|Tarará|Camilo Cienfuegos",
- "Regla":"Casablanca|Regla",
- "Guanabacoa":"Arango|Azotea|Barreras|De Beche|El Alecrín|La Gallega|La Lima|La Yuca|Los Mangos|Minas|Nalón|Peñalver|Pomo de Oro|Roble|Santa Fe|Valero|Villa Elena|Villa María|Vista Alegre|Chibás",
- "San Miguel del Padrón":"Alturas de San Miguel|Barrio Obrero|California|Ciudamar|Diezmero|Dolores|El Lucero|Jacomino|Juanelo|La Cumbre|La Flora|La Rosita|Las Palmas|Luyanó|María Cristina|María Luisa|Martín Pérez|Monterrey|Reboredo|San Francisco de Paula|San Matías|Siboney|Tejas|Veracruz|Villa Alegre",
- "Cotorro":"Alberro|Cuatro Caminos|Loma de Tierra|Lotería|Santa María del Rosario",
- "Plaza de la Revolución":"Aldecoa|Carmelo|Colón|La Rampa|Nuevo Vedado|Plaza|Príncipe|Puentes Grandes|San Antonio Chiquito|Vedado",
- "Playa":"Alturas de Belén|Alturas del Bosque|Almendares|Ampliación de Almendares|Atabey|Buenavista|Cubanacán|Flores|Jaimanitas|La Ceiba|La Sierra|Miramar|Náutico|Querejeta|Romerillo|Santa Fe|Siboney",
- "Marianao":"Alturas de Belén|Alturas de La Salle|Belén|Clarisa|Cocosolo|Curazao|Finlay|Husillo|Jesús María|Larrazábal|Los Ángeles|Los Pocitos|Los Quemados|Martínez Prieto|Nogueiras|Pogolotti|Redención|Santa Felicia|Sanguily|Zamora|CUJAE",
- "La Lisa":"Abreu Fontán|Arroyo Arenas|Balcón de La Lisa|Bello 26|Barrio Nuevo|El Cano|Elena|Guatao|La Concepción|La Corea|La Línea|La Coronela|Novoa|Palenque|Punta Brava|San Agustín|San Rafael|Sans Souci|Valle Grande"
+ "La Habana Vieja": "Belén|Catedral|Jesús María|Parque de la Punta|Plaza Vieja|Prado|San Isidro|Santo Ángel|Tallapiedra",
+ "Centro Habana": "Barrio Chino|Cayo Hueso|Colón|Dragones|Los Sitios|Pueblo Nuevo",
+ "Cerro": "Armada|Atares|Ayestarán|Buenos Aires|Casino Deportivo|El Canal|Las Cañas|Latinoamericano|Martí|Palatino|Pilar|Pilar Atarés|Primelles|Reparto Antonio Maceo|Reparto Martí|Santa Catalina|Villanueva",
+ "Diez de Octubre": "Acosta|Central|Jesús del Monte|La Floresta|La Víbora|Lawton|Loma del Chaple|Luyanó|Mónaco|Santos Suárez|Sevillano|Tamarindo|Víbora|Vista Alegre",
+ "Arroyo Naranjo": "Adelaida|Aldabó|Alkázar|Arroyo Apolo|Barrio Azul|Callejas|Capri|Caturla|Ciudad Jardín|Delicias|Diez Caballerías|El Calvario|El Comodoro|El Cuervo|El Lucero|El Moro|El Retiro|Eléctrico|Güinera|La Chorrera|La Esperanza|La Lira|La Lola|La Palma|Las Guásimas|Las Lajas|Lechuga|Llansó|Loma Blanca|Los Pinos|Managua|Mantilla|María Santísima|Montejo|Montes de Oca|Parcelación Moderna|Párraga|Patricio Lumumba|Poey|Ponce|Porvenir|Reparto Eléctrico|Reparto Frank País|Reparto La Solita|Rosario|Santa Amalia|Trece de Agosto|Víbora Park|Vieja Linda",
+ "Boyeros": "Abel Santamaría|Aguada del Cura|Aldabó|Altahabana|Altahabana – Capdevila|Alturas del Aeropuerto|Armada|Armada – Aldabó|Baluarte|Berenguer|Calabazar|Camilo Cienfuegos|Capdevila|Caturla|Ciudad de la Construcción|Comunidad CENPALAB|Comunidad Cerro Pelado|Comunidad Los Elefantes|Comunidad Lutgardita|Comunidad Médicos|El Cacahual|El Chico|El Colmenar|El Globo|El Rincón|El Trigal|Fontanar|Fortuna|García|Gavilán|José Machado|Julio Trigo|La Catuca|La Esperanza|La Fortuna|Las Cañas|Los Cocos|Lutgardita|María del Carmen|Mazorra|Miraflores|Mulgoba|Mulgoba Viejo|Murgas|Naroca|Nazareno|Nuevo Santiago|Panamerican|Parajón|Piñales|Primero de Mayo|Rancho Boyeros|Reparto Arday|Reparto Embil|Reparto Inav|Reparto Lutgardita|Residencial Almendares|Río Cristal|Río Verde|Santa Cecilia|Santa Elena|Santa Susana|Santiago de las Vegas|Sierra Maestra|Tirabeque|Trébol|Villena Revolución|Wajay",
+ "La Habana del Este": "Agromar|Alamar|Alamar Este|Alamar Playa|Alturas de Alamar|Alturas de Boca Ciega|Alturas de Marbella|Ampliación de Marbella|Antonio Guiteras|Avenida López|Bacuranao|Bahía|Bajurayabo|Balcón de Santa María|Boca Ciega|Brisas del Mar|Camilo Cienfuegos|Camilo Cienfuegos (Habana del Este)|Campo Florido|Celimar|Cojímar|Colinas de Villareal|El Mégano|Guanabo|Guanabo Viejo|Jústiz|La Cabaña|Marbella|Mégano|Micro X|Peñas Altas|Residencial Vía Túnel|Rincón de Guanabo|San Gabriel|San Nicolás|Santa María del Mar|Sibarimar|Tarará|Tivo Tivo|Veneciana|Villa Panamericana|Zona 1|Zona 2|Zona 3|Zona 4|Zona 5|Zona 6|Zona 7|Zona 8|Zona 9|Zona 10|Zona 11|Zona 12|Zona 13|Zona 14|Zona 15|Zona 16|Zona 17|Zona 18|Zona 19|Zona 20|Zona 21|Zona 23|Zona 24|Zona 25",
+ "Regla": "Braulio Coroneaux|Casablanca|Ciruela|El Almendro|Guaicanamar|La Loma|Loma Modelo|Modelo|Regla",
+ "Guanabacoa": "Alturas de Villa María|Arango|Aranguito|Azotea|Bacuranao|Barreras|Callejón San Alejandro|Cambute|Chibás|Chibás – Roble|Cruz de Piedra|Cruz Verde|D'Beche|D'Beche – Nalon|De Beche|El Alecrín|El Cuncuní|El Da|El Repollo|El Roble|Entronque de San Miguel|Federal|Habana Nueva|Jesús María|La Gallega|La Jata|La Jata – Naranjo|La Laguna (Villa Oliva)|La Lima|La Paila|La Sepultura|La Yuca|Laguna Amarilla|Las Minas|Loma Barreras|Los Mangos|Los Naturalistas|Mañana|Mazarero|Mi Gloria|Minas|Minas – Barreras|Minas del Petróleo|Nalón|Naranjo|Peñalver|Peñalver – Bacuranao|Pomo de Oro|Pueblo Nuevo (Alecrín)|Reparto Chibás|Ricabar|Roble|San José|Santa Fe|Unidad Militar|Valero|Villa Elena|Villa I|Villa II|Villa María|Villa Nomar|Vista Alegre",
+ "San Miguel del Padrón": "Afán|Alto del Diezmero|Alturas de Luyanó|Alturas de San Miguel|Alturas del Mirador del Diezmero|Ampliación de San Matías|Barrio Obrero|Bellavista|California|Carolina|Central|Ciudamar|Diezmero|Dolores|Dolores – Veracruz|El Lucero|Jacomino|Juanelo|La Corea|La Cumbre|La Flora|La Rosalía|La Rosita|La Yuca|Las Granjas|Las Palmas|Las Piedras|Luyanó|Luyanó Moderno|María Cristina|María Luisa|Martín Pérez|Merceditas|Mirta|Monterrey|Núñez|Prosperidad|Reboredo|Reparto Tejas|Residencial San Miguel|Rocafort|San Francisco de Paula|San Juan de los Pinos (La Cuevita)|San Matías|Siboney|Tejas|Veracruz|Villa Alegre|Virgen del Camino|Vista Hermosa",
+ "Cotorro": "Alberro|Bello Palmar|Centro Cotorro|Cuatro Caminos|El Cafetal|Hatuey|La Caridad|La Guarapeta|La Lolita|La Portada|Las Brisas|Loma de Tierra|Lotería|Magdalena|Magdalena – Torriente|Reparto Purísima|Residencial América|Residencial Paraíso|San Pedro|San Pedro – Centro Cotorro|Santa Amelia|Santa Ana|Santa María del Rosario|Torriente|UM 1024|Vedado Cotorro",
+ "Plaza de la Revolución": "Aldecoa|Alturas del Vedado|Barrio El Fanguito|Carmelo|Colón|Colón – Nuevo Vedado|El Bosque|La Rampa|Malecón|Nuevo Vedado|Nuevo Vedado – Puentes Grandes|Plaza|Príncipe|Puentes Grandes|Rampa|San Antonio Chiquito|Vedado|Vedado – Malecón",
+ "Playa": "Alameda del Siboney|Almendares|Altura del Bosque|Alturas de Belén|Alturas de Miramar|Alturas del Bosque|Ampliación de Almendares|Atabey|Barbosa|Barrio Nuevo|Buenavista|Cubanacán|El Roble|Flores|Jaimanitas|Kohly|La Ceiba|La Ceiba – Kohly|La Sierra|La Sierra – Almendares|Miramar|Náutico|Nicanor del Campo|Punta Ballenatos|Querejeta|Reparto Juan Manuel Márquez|Reparto Náutico|Residencial Barlovento|Romerillo|Santa Fe|Siboney",
+ "Marianao": "Alturas de Belén|Alturas de La Salle|Belén|CAI Los Ángeles|Clarisa|Coco Solo|Cocosolo|CUJAE|Curazao|El Husillo|El Palmar|El Pie|Finlay|Husillo|Jesús María|Larrazábal|Libertad|Los Ángeles|Los Pocitos|Los Quemados|Manuel Martínez Prieto|Martínez Prieto|Nogueiras|Pacheco|Palmar|Pocito|Pocito – Palmar|Pogolotti|Pogolotti – Belén – Finlay|Puente Nuevo|Redención|Sanguily|Santa Felicia|Zamora|Zamora – Coco Solo",
+ "La Lisa": "Abreu Fontán|Altura de la Lisa|Alturas de la Coronela|Alturas de La Lisa|Arimao|Arroyo Arenas|Balcón de La Lisa|Barrio Nuevo|Bello 26|Bello 26 – Cano - Valle Grande|Cano|Coronela|Cruz de Piedra|El Cano|El Francés|El Hueco|El Morado|Elena|Guatao|Juan de Dios Fraga|La Concepción|La Corea|La Coronela|La Línea|Libertad|Lourdes|Novoa|Palenque|Punta Brava|San Agustín|San Rafael|Sans Souci|UCI-Novia del Mediodía|Valle Grande|Versalles|Villapol|XX Aniversario|XX Aniversario del Granma"
 };
 function edUpdateNeighborhoodSuggestions(prefix){
- if(prefix!=='official')return;
+
  const list=document.getElementById(prefix+'NeighborhoodSuggestions');
- const municipality=document.getElementById(prefix+'Municipality')?.value||'';
+ const province=document.getElementById(prefix+'Province')?.value.trim();
+ const municipality=province==='La Habana'?document.getElementById(prefix+'Municipality')?.value.trim():'';
  if(!list)return;
  list.innerHTML=(ED_CUBA_BARRIOS_HABANA[municipality]||'').split('|').filter(Boolean).map(name=>'<option value="'+esc(name)+'"></option>').join('');
 }
 
+function edHavanaStreet(province,value){
+ const line=value.trim().replace(/\s+/g,' ');
+ if(province!=='La Habana'||line.length>=8)return line;
+ if(/^(?:\d+[a-z]?|[a-z])\s+(?:y\s+(?:\d+[a-z]?|[a-z])|#\s*\d+[a-z]?)$/i.test(line))return 'Calle '+line;
+ return line;
+}
+function edNeighborhoodInput(prefix,value=''){
+ return '<input id="'+prefix+'Neighborhood" list="'+prefix+'NeighborhoodSuggestions" autocomplete="address-level3" value="'+esc(value)+'"><datalist id="'+prefix+'NeighborhoodSuggestions"></datalist>';
+}
 function edProvinceMunicipalityFields(prefix){
  const options=Object.keys(ED_CUBA_MUNICIPIOS).map(p=>'<option value="'+esc(p)+'"'+(p==='La Habana'?' selected':'')+'>'+esc(p)+'</option>').join('');
  return '<div class="field"><label for="'+prefix+'Province">Provincia *</label><select required id="'+prefix+'Province" autocomplete="address-level1" onchange="edMunicipalitiesChange(this.dataset.prefix)" data-prefix="'+prefix+'">'+options+'</select></div>'+
- '<div class="field"><label for="'+prefix+'Municipality">Municipio *</label><select required id="'+prefix+'Municipality" autocomplete="address-level2"></select></div>';
+ '<div class="field"><label for="'+prefix+'Municipality">Municipio *</label><select required id="'+prefix+'Municipality" autocomplete="address-level2" data-prefix="'+prefix+'" onchange="edUpdateNeighborhoodSuggestions(this.dataset.prefix)"></select></div>';
 }
 function edMunicipalitiesChange(prefix){
  const province=document.getElementById(prefix+'Province')?.value,select=document.getElementById(prefix+'Municipality');
@@ -1409,7 +1421,7 @@ function edOfficialRecipientEdit(id){
  modal('<h2>Editar destinatario</h2><p class="note">Actualiza los datos de entrega de esta persona. No se genera ningún pedido.</p>'+
  ['Nombre completo|Name','Teléfono cubano|Phone'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label><input id="edDelivery'+key+'"></div>'}).join('')+
  edProvinceMunicipalityFields('edDelivery')+
- ['Barrio / reparto|Neighborhood','Dirección completa|Address','Referencias|References'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label><input id="edDelivery'+key+'"></div>'}).join('')+
+ ['Barrio / reparto|Neighborhood','Dirección completa|Address','Referencias|References'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label>'+(key==='Neighborhood'?edNeighborhoodInput('edDelivery'):'<input id="edDelivery'+key+'">')+'</div>'}).join('')+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="edDeliveryGps">Coordenadas GPS (opcional)</label><input id="edDeliveryGps" autocomplete="off" placeholder="Pega coordenadas o enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+
  '<input type="hidden" id="edDeliveryChoice" value="'+Number(recipient.id)+'"><button class="primary" id="edDeliverySave" onclick="edOfficialRecipientSave()">Guardar cambios y revisar compra</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialOtherDelivery()">Volver a destinatarios</button><p id="edDeliveryStatus" class="note" role="status"></p>');
  const values={Name:recipient.nombre,Phone:recipient.telefono,Neighborhood:recipient.barrio,Address:recipient.direccion,References:recipient.referencias};
@@ -1419,13 +1431,14 @@ function edOfficialRecipientEdit(id){
  edMunicipalitiesChange('edDelivery');
  const municipality=document.getElementById('edDeliveryMunicipality');
  if([...municipality.options].some(o=>o.value===recipient.municipio))municipality.value=recipient.municipio;
- const saved=edCustomerDeliveryLocations.find(r=>r.provincia===recipient.provincia&&r.municipio===recipient.municipio&&r.barrio===recipient.barrio&&r.direccion===recipient.direccion&&(r.referencias||'')===(recipient.referencias||'')&&Number(r.latitud)>=22.7&&Number(r.latitud)<=23.3&&Number(r.longitud)>=-83&&Number(r.longitud)<=-81.9);
+ edUpdateNeighborhoodSuggestions('edDelivery');
+ const saved=edCustomerDeliveryLocations.find(r=>r.geocodificacion_precision==='coordinates'&&r.provincia===recipient.provincia&&r.municipio===recipient.municipio&&r.barrio===recipient.barrio&&r.direccion===recipient.direccion&&(r.referencias||'')===(recipient.referencias||'')&&Number(r.latitud)>=22.7&&Number(r.latitud)<=23.3&&Number(r.longitud)>=-83&&Number(r.longitud)<=-81.9);
  if(saved)document.getElementById('edDeliveryGps').value=saved.latitud+', '+saved.longitud;
 }
 function edOfficialRecipientNew(){
  if(!edCustomerProfile)return edOfficialCustomerLogin();
  modal('<h2>Añadir destinatario</h2><p class="note">Registra a la persona que recibirá los productos en Cuba. No se genera ningún pedido.</p>'+
- ['Nombre completo|Name','Teléfono cubano|Phone'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label><input id="edDelivery'+key+'"></div>'}).join('')+edProvinceMunicipalityFields('edDelivery')+['Barrio / reparto|Neighborhood','Dirección completa|Address','Referencias|References'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label><input id="edDelivery'+key+'"></div>'}).join('')+
+ ['Nombre completo|Name','Teléfono cubano|Phone'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label><input id="edDelivery'+key+'"></div>'}).join('')+edProvinceMunicipalityFields('edDelivery')+['Barrio / reparto|Neighborhood','Dirección completa|Address','Referencias|References'].map(x=>{const [label,key]=x.split('|');return '<div class="field"><label>'+label+'</label>'+(key==='Neighborhood'?edNeighborhoodInput('edDelivery'):'<input id="edDelivery'+key+'">')+'</div>'}).join('')+
  '<div class="field"><label for="edDeliveryGps">Coordenadas GPS (opcional)</label><input id="edDeliveryGps" autocomplete="off" placeholder="Pega coordenadas o enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>'+
  '<input type="hidden" id="edDeliveryChoice" value="new"><button class="primary" id="edDeliverySave" onclick="edOfficialRecipientSave()">Guardar nuevo destinatario</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialOtherDelivery()">Volver a destinatarios</button><p id="edDeliveryStatus" class="note" role="status"></p>');
  edMunicipalitiesChange('edDelivery');
@@ -1435,16 +1448,16 @@ function edOfficialTemporaryAddress(){
  if(!edCustomerProfile)return edOfficialCustomerLogin();
  const fields=[['Neighborhood','Barrio / reparto',''],['Address','Calle, número y entrecalles',''],['References','Referencias adicionales','']];
  modal('<h2>Otra dirección de entrega</h2><p class="note">Esta dirección se guardará en tu historial de entregas para reutilizarla, sin modificar tu dirección habitual ni crear un destinatario permanente.</p>'+
- edProvinceMunicipalityFields('edOccasional')+fields.map(([key,label,val])=>'<div class="field"><label>'+esc(label)+'</label><input id="edOccasional'+key+'" value="'+esc(val)+'"></div>').join('')+
+ edProvinceMunicipalityFields('edOccasional')+fields.map(([key,label,val])=>'<div class="field"><label>'+esc(label)+'</label>'+(key==='Neighborhood'?edNeighborhoodInput('edOccasional',val):'<input id="edOccasional'+key+'" value="'+esc(val)+'">')+'</div>').join('')+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="edOccasionalGps">Coordenadas GPS (opcional)</label><input id="edOccasionalGps" autocomplete="off" placeholder="Pega coordenadas o enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+
  '<p class="note" id="edOccasionalStatus" role="status"></p><button class="primary" id="edOccasionalSave" onclick="edOfficialTemporarySave()">Guardar dirección y revisar compra</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialRecipientCheckout()">Volver</button>');edMunicipalitiesChange('edOccasional');
 }
 async function edOfficialTemporarySave(){
  const v=k=>document.getElementById('edOccasional'+k)?.value.trim()||'';
  const gpsRaw=v('Gps'),coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const location={name:edCustomerProfile.nombre,phone:String(edCustomerProfile.telefono||'').replace(/^\+53(?=\d{8}$)/,''),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:v('Address'),references:v('References'),...(coordinates?{coordinates}:{})};
+ const location={name:edCustomerProfile.nombre,phone:String(edCustomerProfile.telefono||'').replace(/^\+53(?=\d{8}$)/,''),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edOccasionalStatus'),btn=document.getElementById('edOccasionalSave');
- if(location.province.length<2){status.textContent='Selecciona una provincia.';document.getElementById('edOccasionalProvince')?.focus();return}if(location.municipality.length<2){status.textContent='Selecciona un municipio.';document.getElementById('edOccasionalMunicipality')?.focus();return}if(location.municipality==='Playa'&&/^\d+[a-z]?\s+y\s+\d+[a-z]?$/i.test(location.address))location.address='Calle '+location.address;
+ if(location.province.length<2){status.textContent='Selecciona una provincia.';document.getElementById('edOccasionalProvince')?.focus();return}if(location.municipality.length<2){status.textContent='Selecciona un municipio.';document.getElementById('edOccasionalMunicipality')?.focus();return}
  if(location.address.length<8){status.textContent='Escribe la calle, el número y las entrecalles para localizar la entrega.';document.getElementById('edOccasionalAddress')?.focus();return}
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
  btn.disabled=true;status.textContent='Guardando dirección de entrega…';
@@ -1751,7 +1764,7 @@ async function edMainRouteCheckoutCalculate(){
  delete review.deliveryQuote;
  if(output)output.textContent='Consultando la ruta de entrega…';
  try{
-  const savedAddress=edCustomerDeliveryLocations.find(r=>r.provincia===recipient.provincia&&r.municipio===recipient.municipio&&r.barrio===recipient.barrio&&r.direccion===recipient.direccion&&(r.referencias||'')===(recipient.referencias||'')&&Number(r.latitud)>=22.7&&Number(r.latitud)<=23.3&&Number(r.longitud)>=-83&&Number(r.longitud)<=-81.9);
+  const savedAddress=edCustomerDeliveryLocations.find(r=>r.geocodificacion_precision==='coordinates'&&r.provincia===recipient.provincia&&r.municipio===recipient.municipio&&r.barrio===recipient.barrio&&r.direccion===recipient.direccion&&(r.referencias||'')===(recipient.referencias||'')&&Number(r.latitud)>=22.7&&Number(r.latitud)<=23.3&&Number(r.longitud)>=-83&&Number(r.longitud)<=-81.9);
   const coordinates=review.manualCoordinates||recipient.coordinates||savedAddress&&{lat:Number(savedAddress.latitud),lon:Number(savedAddress.longitud)};
   const result=await window.EDMainRouteClient.calculate({token:edCustomerSession.token,destination:{province:recipient.provincia,municipality:recipient.municipio,address:recipient.direccion,neighborhood:recipient.barrio||'',references:recipient.referencias||'',name:recipient.nombre,phone:recipient.telefono,...(coordinates?{coordinates}:{})},productIds});
   if(edSimulatedCheckoutReview!==review||!output.isConnected)return false;
@@ -1777,7 +1790,7 @@ async function edMainRouteCheckoutCalculate(){
    priceLine.style.fontWeight='800';
    priceLine.style.fontSize='1.15em';
    output.replaceChildren(distanceLine,priceLine);
-   if(approximate){
+   if(approximate||result.destination?.precision==='address'){
     const attribution=document.createElement('a');
     attribution.href='https://www.openstreetmap.org/copyright';
     attribution.textContent='© OpenStreetMap contributors';
@@ -1877,7 +1890,7 @@ async function edOfficialRecipientSave(){
  const v=k=>document.getElementById('edDelivery'+k).value.trim();
  const choice=document.getElementById('edDeliveryChoice').value;
  const gpsRaw=document.getElementById('edDeliveryGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const recipient={name:v('Name'),phone:edCubanPhone(v('Phone')),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:v('Address'),references:v('References'),...(coordinates?{coordinates}:{})};
+ const recipient={name:v('Name'),phone:edCubanPhone(v('Phone')),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edDeliveryStatus'),btn=document.getElementById('edDeliverySave');
  if(recipient.name.length<2||!recipient.phone||recipient.province.length<2||recipient.municipality.length<2||recipient.address.length<8){status.textContent='Completa nombre, teléfono cubano, provincia, municipio y dirección.';return}
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
@@ -1886,7 +1899,7 @@ async function edOfficialRecipientSave(){
   const saved=await edCustomerRequest('recipient-save',{token:await edCustomerToken(),id:choice==='new'||choice==='self'?null:Number(choice),recipient});
   const data=await edCustomerRequest('profile',{token:await edCustomerToken()});
   edCustomerProfile=data.cliente;edCustomerRecipients=data.destinatarios||[];edCustomerDeliveryLocations=data.direcciones_entrega||[];
-  edOfficialOrderPreview(saved.id);
+  edOfficialOrderPreview(saved.id,coordinates);
  }catch(e){status.textContent=e.message;btn.disabled=false}
 }
 function edValidCustomerName(raw){
@@ -1916,7 +1929,7 @@ function officialCustomerSignup(){
  '<div id="officialAddressFields">'+
  '<p class="note">Tu dirección habitual se guardará en tu cuenta para futuras compras.</p>'+
  edProvinceMunicipalityFields('official')+
- '<div class="field"><label for="officialNeighborhood">Barrio / reparto (opcional)</label><input id="officialNeighborhood" list="officialNeighborhoodSuggestions" autocomplete="address-level3"><datalist id="officialNeighborhoodSuggestions"></datalist><div class="note">Sugerencias según municipio; también puedes escribir el nombre si no aparece.</div></div>'+
+ '<div class="field"><label for="officialNeighborhood">Barrio / reparto (opcional)</label>'+edNeighborhoodInput('official')+'<div class="note">Si tu barrio no aparece, puedes escribirlo.</div></div>'+
  '<div class="field"><label>Dirección completa *</label><input id="officialStreet" autocomplete="street-address"></div>'+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="officialGps">Coordenadas GPS (opcional)</label><input id="officialGps" autocomplete="off" placeholder="Pega latitud, longitud o el enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+'</div>'+
  '<div class="field"><label for="officialEmail">Correo electrónico (opcional, recomendado)</label><input id="officialEmail" type="email" autocomplete="email" aria-describedby="officialEmailAdvice"><div id="officialEmailAdvice" role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #d69a28;border-radius:9px;background:#fff4d9;color:#65400b;font-size:13px;line-height:1.45">💡 <strong>Te recomendamos añadir tu correo.</strong> Una vez verificado, te ayudará a recuperar el acceso a tu cuenta si olvidas la contraseña. Puedes registrarte sin correo.</div></div>'+
@@ -1924,14 +1937,13 @@ function officialCustomerSignup(){
  '<div class="field"><label>Repetir contraseña *</label><input id="officialPasswordConfirm" type="password" autocomplete="new-password"></div>'+
  '<button id="officialSignupBtn" class="primary" style="width:100%" onclick="submitOfficialCustomerSignup()">Crear cuenta</button><p class="note" id="officialSignupStatus" role="status"></p>');
  edMunicipalitiesChange('official');
- document.getElementById('officialMunicipality')?.addEventListener('change',()=>edUpdateNeighborhoodSuggestions('official'));
  edSignupResidenceChange();
 }
 async function submitOfficialCustomerSignup(){
  const val=id=>document.getElementById(id).value.trim();
  const name=val('officialName'),phone=edNormalizePhone(val('officialPhone')),email=val('officialEmail'),password=document.getElementById('officialPassword').value,confirm=document.getElementById('officialPasswordConfirm').value;
  const residence=val('officialResidence');
- const address={province:val('officialProvince'),municipality:val('officialMunicipality'),neighborhood:val('officialNeighborhood'),street:val('officialStreet')};
+ const address={province:val('officialProvince'),municipality:val('officialMunicipality'),neighborhood:val('officialNeighborhood'),street:edHavanaStreet(val('officialProvince'),val('officialStreet'))};
  const btn=document.getElementById('officialSignupBtn'),status=document.getElementById('officialSignupStatus');
  const gpsRaw=document.getElementById('officialGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}

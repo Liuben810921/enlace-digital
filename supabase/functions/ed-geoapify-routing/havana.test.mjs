@@ -1,0 +1,196 @@
+// Offline integration tests. Run with Node 24: node --test *.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { runInNewContext } from "node:vm";
+import { deliveryCache } from "./delivery-cache.mjs";
+import { geocode, blockLocation } from "./geocode.mjs";
+import { havanaMap, municipalName, normalizedPlaceName, parseStreet, withinMunicipality, isGeocodedPlaceUsable } from "./place-validation.mjs";
+
+const examples = {
+  "Arroyo Naranjo":"10 de Octubre entre 1 y Santa Amalia",
+  "Boyeros":"1 Norte entre 1 Sur y 349",
+  "Centro Habana":"Galiano #123 entre Neptuno y Concordia",
+  "Cerro":"10 de Octubre entre Alejandro Ramírez y Hospital La Dependiente",
+  "Cotorro":"Calle 10 entre 101 y 103",
+  "Diez de Octubre":"Acosta y Juan Delgado",
+  "Guanabacoa":"Calle 10 entre 1 y 3",
+  "La Habana Vieja":"Acosta entre Apodaca y Curazao",
+  "La Habana del Este":"Calle 10 entre 1 y Cobre",
+  "La Lisa":"Calle 101 entre 166 y 202",
+  "Marianao":"Calle 100 entre 119 y 123",
+  "Playa":"Calle 58 B #1234 entre 45 y 47",
+  "Plaza de la Revolución":"Calle 23 y L",
+  "Regla":"10 de Octubre entre 27 de Noviembre y Céspedes",
+  "San Miguel del Padrón":"Calle 10 entre 1 y 3"
+};
+test("all 15 municipalities include a real map match, independent of spelling",()=>{
+  assert.deepEqual(Object.keys(havanaMap).sort(),Object.keys(examples).sort());
+  for(const [m,address] of Object.entries(examples)){
+    const point = blockLocation({municipality:m,address});
+    assert.ok(point && withinMunicipality(m,point.lat,point.lon),m);
+    assert.ok(Object.keys(havanaMap[m].zones).length);
+    for(const neighborhood of havanaMap[m].places){
+      const candidate={...point,country_code:"cu",city:"La Habana",suburb:neighborhood,
+        result_type:"street",rank:{confidence_street_level:0.95}};
+      assert.ok(isGeocodedPlaceUsable(candidate,"street",m),m+" / "+neighborhood);
+    }
+  }
+  assert.equal(municipalName("Habana Vieja"),"La Habana Vieja");
+  assert.equal(municipalName("Habana del Este"),"La Habana del Este");
+  assert.equal(municipalName("10 de octubre"),"Diez de Octubre");
+  assert.deepEqual(parseStreet("Galiano 123 e/ Neptuno y Concordia").house,"123");
+  assert.deepEqual(parseStreet("Calle 23 esq. a L").cross,["l"]);
+  assert.deepEqual(parseStreet("José de la Luz y Caballero #35 entre Sur y Norte").cross,["sur","norte"]);
+  assert.equal(parseStreet("José de la Luz y Caballero #35").key,"jose de la luz y caballero");
+  assert.ok(blockLocation({municipality:"Plaza de la Revolución",address:"23 y L"}));
+  assert.ok(blockLocation({municipality:"Plaza de la Revolución",address:"23 e/ L y M"}));
+  assert.ok(blockLocation({municipality:"Playa",address:"5ta Avenida y 42"}));
+  assert.equal(blockLocation({municipality:"Habana Vieja",address:"Tacón #1"}),null);
+  const old = blockLocation({municipality:"Habana Vieja",address:"Aguacate #105"});
+  assert.equal(old?.precision,"address");
+});
+test("every unambiguous street, block and building key can be entered as text",()=>{
+  for(const [municipality,area] of Object.entries(havanaMap)){
+    for(const [k,v] of Object.entries(area.points)){
+      if(!Array.isArray(v))continue;
+      const [a,b,c]=k.split("/");
+      const address=c?a+" entre "+b+" y "+c:b?a+" y "+b:a.replace("#"," #");
+      const match=blockLocation({municipality,address});
+      assert.ok(match,municipality+" / "+k);
+      assert.ok(withinMunicipality(municipality,match.lat,match.lon));
+    }
+  }
+});
+test("reject other municipalities, non-Havana, ambiguous and disconnected streets",()=>{
+  const point=blockLocation({municipality:"Plaza",address:"23 y L"});
+  assert.equal(withinMunicipality("Playa",point.lat,point.lon),false);
+  assert.equal(blockLocation({province:"Matanzas",municipality:"Plaza",address:"23 y L"}),null);
+  assert.equal(blockLocation({municipality:"Playa",address:"Calle 58B e/ 45 y 77"}),null);
+  assert.equal(blockLocation({municipality:"Playa",address:"58b entre 45 y 45"}),null);
+  let ambiguous=0,disambiguated=0;
+  for (const [m,data] of Object.entries(havanaMap)) {
+    for (const [key,options] of Object.entries(data.points)) {
+      if(Array.isArray(options)||key.split("/").length!==2)continue;
+      const [a,b]=key.split("/");
+      const address=a+" y "+b;
+      if (parseStreet(address).key!==a || parseStreet(address).cross[0]!==b) continue;
+      assert.equal(blockLocation({municipality:m,address}),null,m+" "+key);
+      ambiguous++;
+      for(const zone of Object.keys(options)){
+        if(blockLocation({municipality:m,address,neighborhood:zone}))disambiguated++;
+      }
+    }
+  }
+  assert.ok(ambiguous>0 && disambiguated>0);
+});
+
+const code = stripTypeScriptTypes(readFileSync(new URL("./index.ts",import.meta.url),"utf8").replace(/^import .*$/gm,""));
+function shop(){
+  const tables=new Map(), calls={search:0,route:0,credits:0};
+  const depot={id:"warehouse",name:"Almacén",lat:23.13,lon:-82.38};
+  let user=1, handler, provider=[];
+  const db={
+    async rpc(name,params){
+      if(name==="ed_cliente_sesion_privada")return {data:{numero:user,nombre:"Prueba "+user,telefono:"00000000"}};
+      if(name==="ed_geoapify_route_origins_for_product")return {data:[depot]};
+      if(name==="ed_reserve_geoapify_credits"){calls.credits+=params.p_credits;return {data:true}}
+      throw Error(name);
+    },
+    from(table){
+      if(!tables.has(table))tables.set(table,[]);
+      const all=tables.get(table),where=[];
+      const rows=()=>all.filter(r=>where.every(fn=>fn(r)));
+      return {
+        select(){return this},eq(k,v){where.push(r=>r[k]===v);return this},limit(){return this},
+        maybeSingle(){return {data:rows()[0]??null}},
+        in(key,keys){return {data:rows().filter(r=>keys.includes(r[key]))}},
+        insert(row){this.added={...row,id:all.length+1};all.push(this.added);return this},
+        single(){return {data:this.added}},
+        update(values){this.pending=values;return this},
+        then(f){for(const row of rows())Object.assign(row,this.pending);f({error:null})},
+        upsert(entries,options){
+          for(const e of entries){
+            const found=all.find(r=>options.onConflict.split(",").every(k=>r[k]===e[k]));
+            if(!found)all.push({...e});
+            else if(!options.ignoreDuplicates)Object.assign(found,e);
+          }
+          return {error:null};
+        }
+      };
+    }
+  };
+  const fetch=async url=>{
+    if(url.pathname==="/v1/routing"){
+      calls.route++;
+      return Response.json({features:[{geometry:{type:"LineString"},properties:{distance:8780,time:840}}]});
+    }
+    calls.search++;
+    return Response.json({results:provider});
+  };
+  runInNewContext(code,{createClient:()=>db,Deno:{env:{get:()=> "offline"},serve:fn=>{handler=fn}},
+    normalizedPlaceName,municipalName,withinMunicipality,parseStreet,deliveryCache,
+    geocode:(dest,key)=>geocode(dest,key,fetch),blockLocation,URL,Request,Response,Headers,AbortSignal,TextEncoder,crypto,fetch,console});
+  async function request(id,dest){
+    user=id;
+    const req=new Request("https://example.invalid/route",{method:"POST",
+      headers:{origin:"https://liuben810921.github.io",authorization:"Bearer "+"a".repeat(64),"content-type":"application/json"},
+      body:JSON.stringify({productIds:["11"],destination:{province:"La Habana",...dest}})});
+    return (await handler(req)).json();
+  }
+  return {request,calls,depot,tables,provider};
+}
+test("all municipalities use OSM before the provider, with reusable road distances", async()=>{
+  const s=shop();
+  for(const [municipality,address] of Object.entries(examples)){
+    const a=await s.request(1,{municipality,address});
+    assert.equal(a.routes[0]?.billableKm,9,municipality);
+    const before={...s.calls};
+    const b=await s.request(2,{municipality,address,references:"Privado"});
+    assert.deepEqual(b.routes,a.routes);
+    assert.deepEqual(s.calls,before);
+  }
+  assert.equal(s.calls.search,0);
+  assert.equal(s.calls.route,15);
+  assert.equal(s.calls.credits,15);
+});
+test("text geocoding is reusable across accounts, personal details stay separate and a moved warehouse gets a new route",async()=>{
+  const s=shop(),dest={municipality:"Plaza de la Revolución",neighborhood:"Vedado",address:"Calle Ejemplo #112"};
+  s.provider.push({country_code:"cu",city:"Havana",suburb:"Vedado",lat:23.139612,lon:-82.383393,street:"Ejemplo",
+    housenumber:"112",result_type:"building",rank:{confidence:1}});
+  const a=await s.request(1,{...dest,references:"Puerta A",name:"Un cliente"});
+  assert.equal(a.routes[0].km,8.78);
+  assert.ok(s.calls.search>0);
+  const before={...s.calls};
+  const b=await s.request(1,{...dest,references:"Puerta A",name:"Un cliente"});
+  assert.equal(b.cache.reused,1);
+  s.provider.length=0;
+  const c=await s.request(2,{...dest,references:"Privado",name:"Otra persona",phone:"12345678"});
+  assert.deepEqual(a.routes,c.routes);
+  assert.deepEqual(s.calls,before);
+  assert.equal(s.tables.get("clientes_direcciones_entrega").length,2);
+  for(const table of ["ed_delivery_place_cache","ed_delivery_distance_cache"]){
+    const entries=s.tables.get(table);
+    assert.equal(entries.length,1);
+    assert.match(entries[0].cache_key,/^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(entries),/Privado|Puerta|Ejemplo|cliente|persona|Vedado|12345678/);
+  }
+  s.depot.lon-=0.01;
+  await s.request(2,dest);
+  assert.equal(s.calls.route,before.route+1);
+  assert.equal(s.calls.search,before.search);
+  const other=await s.request(3,{...dest,address:"Calle Ejemplo #113"});
+  assert.equal(other.status,"PENDIENTE");
+});
+test("manual GPS is private and an unmatched intersection cannot be replaced by a whole street",async()=>{
+  const s=shop(),dest={municipality:"Plaza de la Revolución",address:"Calle Ejemplo #222 entre Norte y Sur"};
+  const coordinates={lat:23.139612,lon:-82.383393};
+  const first=await s.request(1,{...dest,coordinates});
+  assert.equal(first.destination.precision,"coordinates");
+  assert.equal(s.tables.get("ed_delivery_place_cache")?.length||0,0);
+  s.provider.push({...coordinates,country_code:"cu",street:"Ejemplo",result_type:"street",rank:{confidence_street_level:1}});
+  assert.equal((await s.request(2,dest)).status,"PENDIENTE");
+  assert.equal((await s.request(3,{...dest,municipality:"Playa",coordinates})).status,"PENDIENTE");
+  assert.equal(s.calls.route,1);
+});

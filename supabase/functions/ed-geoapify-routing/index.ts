@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.10";
-import { normalizedPlaceName } from "./place-validation.mjs";
+import { deliveryCache } from "./delivery-cache.mjs";
+import { normalizedPlaceName, municipalName, withinMunicipality, parseStreet } from "./place-validation.mjs";
 import { blockLocation, geocode } from "./geocode.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -96,7 +97,6 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return reply(405, pending("METHOD_NOT_ALLOWED"), cors);
   if (!cors) return reply(403, pending("ORIGIN_NOT_ALLOWED"));
   if (!SUPABASE_URL || !SERVICE_KEY) return reply(503, pending("MAIN_DATABASE_UNAVAILABLE"), cors);
-  if (!GEOAPIFY_KEY) return reply(503, pending("GEOAPIFY_API_KEY_NOT_CONFIGURED"), cors);
   const media = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (media !== "application/json") return reply(415, pending("JSON_REQUIRED"), cors);
   const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer ([a-f0-9]{64})$/i)?.[1] ?? "";
@@ -125,12 +125,12 @@ Deno.serve(async (req: Request) => {
       typeof destination.municipality !== "string" || typeof destination.province !== "string" ||
       destination.province !== "La Habana" || streetAddress.length < 8 || streetAddress.length > 500 ||
       neighborhood.length > 150 || references.length > 500 || routeAddress.length > 800 ||
-      destination.municipality.trim().length < 2 || destination.municipality.length > 100 ||
+      !municipalName(destination.municipality) || destination.municipality.length > 100 ||
       (destination.name !== undefined && (typeof destination.name !== "string" || destination.name.length > 150)) ||
       (destination.phone !== undefined && (typeof destination.phone !== "string" || destination.phone.length > 30)) ||
       (hasCoordinates && (!suppliedCoordinates || typeof suppliedCoordinates !== "object" || Array.isArray(suppliedCoordinates) ||
         !Number.isFinite(Number(suppliedCoordinates.lat)) || !Number.isFinite(Number(suppliedCoordinates.lon)) ||
-        !inBounds(Number(suppliedCoordinates.lat), Number(suppliedCoordinates.lon)))) ||
+        !withinMunicipality(destination.municipality, Number(suppliedCoordinates.lat), Number(suppliedCoordinates.lon)))) ||
       (resolveByProduct && (assignments !== undefined || productIds.length < 1 || productIds.length > 20 ||
         productIds.some((id: unknown) => typeof id !== "string" || id.length < 1 || id.length > 160) ||
         new Set(productIds).size !== productIds.length)) ||
@@ -176,13 +176,16 @@ Deno.serve(async (req: Request) => {
     hasCoordinates ? { lat: Number(suppliedCoordinates.lat), lon: Number(suppliedCoordinates.lon) } : null, routeAddress);
   if (savedAddress.error || !savedAddress.data) return reply(503, pending("DESTINATION_CACHE_UNAVAILABLE"), cors);
   const deliveryAddress = savedAddress.data;
+  const shared = deliveryCache(db, SERVICE_KEY);
+  let storeTextPoint = false;
+  const specifiedCross = parseStreet(streetAddress).cross.length > 0;
 
   let place: any = null;
   let routePrecision = "address";
   let needsSave = false;
   const savedPrecision = deliveryAddress.geocodificacion_precision;
   const savedLabel = normalizedPlaceName(deliveryAddress.geocodificacion_direccion);
-  const savedPointOK = inBounds(Number(deliveryAddress.latitud), Number(deliveryAddress.longitud)) &&
+  const savedPointOK = withinMunicipality(destination.municipality, Number(deliveryAddress.latitud), Number(deliveryAddress.longitud)) &&
     (savedPrecision === "coordinates" || (["street", "address"].includes(savedPrecision) && !!savedLabel &&
       !["havana", "la habana", "havana cuba", "la habana cuba", "havana la habana cuba"].includes(savedLabel)));
   const block = blockLocation(normalizedDestination);
@@ -191,30 +194,40 @@ Deno.serve(async (req: Request) => {
     routePrecision = "coordinates";
   } else if (block && (!savedPointOK || savedPrecision === "street")) {
     place = block;
-    routePrecision = "street";
-    needsSave = deliveryAddress.latitud !== block.lat || deliveryAddress.longitud !== block.lon || savedPrecision !== "street";
-  } else if (savedPointOK) {
+    routePrecision = block.precision;
+    needsSave = deliveryAddress.latitud !== block.lat || deliveryAddress.longitud !== block.lon || savedPrecision !== routePrecision;
+  } else if (savedPointOK && !(specifiedCross && savedPrecision === "street")) {
     // Stored matches lack the original provider ranking. Check the coordinates
     // and precision before reuse, even when a new warehouse needs a route.
     place = { lat: Number(deliveryAddress.latitud), lon: Number(deliveryAddress.longitud),
       formatted: String(deliveryAddress.geocodificacion_direccion || routeAddress) };
     routePrecision = savedPrecision;
+    storeTextPoint = savedPrecision !== "coordinates";
+  } else {
+    place = await shared.getPlace(normalizedDestination);
+    if (place) {
+      routePrecision = place.precision;
+      needsSave = true;
+    }
   }
 
   if (!place) {
+    if (!GEOAPIFY_KEY) return reply(503, pending("GEOAPIFY_API_KEY_NOT_CONFIGURED"), cors);
     const reservation = await db.rpc("ed_reserve_geoapify_credits", { p_credits: 8 });
     if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
     const match = await geocode(normalizedDestination, GEOAPIFY_KEY);
-    if (!match.place) {
+    // Do not bill a generic street centre when a specific crossing could not be resolved.
+    if (!match.place || (specifiedCross && match.precision !== "address")) {
       const reason = match.reason || "DESTINATION_NOT_CONFIRMED_IN_HAVANA";
       return reply(reason === "DESTINATION_NOT_CONFIRMED_IN_HAVANA" ? 200 : 502, pending(reason), cors);
     }
     place = match.place;
     routePrecision = match.precision ?? "street";
+    storeTextPoint = true;
     needsSave = true;
   }
   const lat = Number(place.lat), lon = Number(place.lon);
-  if (!inBounds(lat, lon)) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
+  if (!withinMunicipality(destination.municipality, lat, lon)) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
   const formattedDestination = String(place.formatted ?? routeAddress).slice(0, 500);
   if (needsSave) {
     const { error } = await db.from("clientes_direcciones_entrega").update({
@@ -223,14 +236,26 @@ Deno.serve(async (req: Request) => {
     }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
     if (error) return reply(503, pending("DESTINATION_CACHE_SAVE_FAILED"), cors);
   }
-  const cache = await readRouteCache(deliveryAddress.id, origins, lat, lon);
+  const [cache, common] = await Promise.all([
+    readRouteCache(deliveryAddress.id, origins, lat, lon),
+    shared.distances(origins, lat, lon, ROUTE_CACHE_VERSION, routePrecision)
+  ]);
   if (cache.error) return reply(503, pending("ROUTE_CACHE_READ_FAILED"), cors);
   const cachedRoutes = cache.routes;
   for (const [id, route] of cachedRoutes) {
     if (route.precision !== routePrecision) cachedRoutes.delete(id);
   }
+  const privateHits = cachedRoutes.size;
+  const reusedRoutes = [];
+  for (const [id, route] of common.found) {
+    if (!cachedRoutes.has(id)) {
+      cachedRoutes.set(id,route);
+      reusedRoutes.push(route);
+    }
+  }
   const pendingOrigins = [...origins.values()].filter(origin => !cachedRoutes.has(origin.id));
   if (pendingOrigins.length) {
+    if (!GEOAPIFY_KEY) return reply(503, pending("GEOAPIFY_API_KEY_NOT_CONFIGURED"), cors);
     const reservation = await db.rpc("ed_reserve_geoapify_credits", { p_credits: pendingOrigins.length });
     if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
   }
@@ -258,8 +283,9 @@ Deno.serve(async (req: Request) => {
       });
     } catch { return reply(502, pending("ROUTING_UNAVAILABLE"), cors); }
   }
-  if (freshRoutes.length) {
-    const cacheRows = freshRoutes.map(route => {
+  const personalWrites = [...reusedRoutes, ...freshRoutes];
+  if (personalWrites.length) {
+    const cacheRows = personalWrites.map(route => {
       const point = origins.get(route.originId)!;
       return {
         direccion_entrega_id: deliveryAddress.id, punto_salida_id: route.originId,
@@ -279,7 +305,11 @@ Deno.serve(async (req: Request) => {
   const routes = [...origins.values()].map(origin => routeByOrigin.get(origin.id)).filter(Boolean);
   if (routes.length !== origins.size) return reply(503, pending("ROUTE_CACHE_INCOMPLETE"), cors);
   const farthest = [...routes].sort((a, b) => b.km - a.km)[0];
-  if (freshRoutes.length || needsSave) await db.from("clientes_direcciones_entrega").update({
+  await Promise.all([
+    common.save(routeByOrigin),
+    storeTextPoint ? shared.savePlace(normalizedDestination,lat,lon,routePrecision) : null
+  ]);
+  if (personalWrites.length || needsSave) await db.from("clientes_direcciones_entrega").update({
     distancia_km: farthest.km, punto_salida_id: farthest.originId,
     ruta_version: ROUTE_CACHE_VERSION, calculado_en: new Date().toISOString()
   }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
@@ -289,6 +319,6 @@ Deno.serve(async (req: Request) => {
     reason: null,
     destination: { lat, lon, formatted: formattedDestination, precision: routePrecision },
     routes,
-    cache: { reused: cachedRoutes.size, calculated: freshRoutes.length }
+    cache: { reused: privateHits, calculated: personalWrites.length }
   }, cors);
 });
