@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.10";
-import { isGeocodedPlaceUsable } from "./place-validation.mjs";
+import { normalizedPlaceName } from "./place-validation.mjs";
+import { blockLocation, geocode } from "./geocode.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -24,86 +25,6 @@ async function sha256(value: string) {
 function pending(reason: string) {
   return { status: "PENDIENTE", reason, routes: [], destination: null };
 }
-function normalizedPlaceName(value: unknown) {
-  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-function streetReferenceMatchesMunicipality(place: any, municipality: string) {
-  const expected = normalizedPlaceName(municipality);
-  const areas = [place?.municipality, place?.district, place?.state_district, place?.suburb, place?.city]
-    .map(normalizedPlaceName).filter(Boolean);
-  if (areas.includes(expected)) return true;
-  // Geoapify represents some Havana municipalities by their barrios instead
-  // of exposing the municipality field. Víbora is within Diez de Octubre.
-  if (expected === "diez de octubre") {
-    return areas.some(area => ["vibora", "la vibora", "santos suarez", "lawton", "luyano", "sevillano", "vista alegre", "tamarindo", "jesus del monte", "acosta"].includes(area));
-  }
-  return false;
-}
-function addressCandidates(address: string, municipality: string) {
-  const building = address.match(/\\bedificio\\s*(?:no\\.?\\s*)?#?\\s*(\\d+[a-z]?)\\b/i) ??
-    address.match(/(?:^|\\s)#\\s*(\\d+[a-z]?)\\b/i);
-  const streetName = address.match(/\\bjos[eé]\\s+a\\.?\\s*cortina\\b/i)?.[0] ??
-    address.match(/\\b(?:calle|calzada|avenida|ave\\.?|carretera)\\s+[^,;]+?(?=\\s+(?:edificio|edif\\.?|apto\\.?|apartamento|entre)\\b|[,;]|$)/i)?.[0] ??
-    address.match(/^\\s*(\\d+[a-z]?)\\s*(?=#\\s*\\d+\\b)/i)?.[1] ?? "";
-  const neighborhood = address.match(/\b(v[ií]bora|santos su[aá]rez|lawton|luyan[oó]|sevillano|vista alegre|tamarindo|jes[uú]s del monte|acosta)\b/i)?.[0] ?? "";
-  const intersection = address.match(/\bentre\s+(.+?)\s+y\s+([^,;.]+)/i);
-  const clean = address
-    .replace(/\b(?:apto\.?|apartamento|interior)\s*#?\s*[\w-]+/gi, " ")
-    .replace(/\bentre\b[\s\S]*$/i, " ")
-    .replace(/\bedificio\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const candidates: URLSearchParams[] = [];
-  const seen = new Set<string>();
-  const add = (params: URLSearchParams) => {
-    params.set("filter", "rect:-83,22.7,-81.9,23.3|countrycode:cu");
-    params.set("format", "json");
-    params.set("limit", "1");
-    params.set("apiKey", GEOAPIFY_KEY);
-    const key = params.toString();
-    if (!seen.has(key)) { seen.add(key); candidates.push(params); }
-  };
-
-  // Prefer the explicit building number and street when the customer supplied both.
-  if (building && streetName) {
-    const structured = new URLSearchParams();
-    structured.set("housenumber", building[1]);
-    structured.set("street", streetName);
-    structured.set("city", "Havana");
-    structured.set("state", "La Habana");
-    structured.set("country", "Cuba");
-    add(structured);
-  }
-
-  // Preserve the customer's complete wording, including the cross streets.
-  const detailedText = new URLSearchParams();
-  detailedText.set("text", [address, municipality, "La Habana", "Cuba"].join(", "));
-  add(detailedText);
-
-  // If the number is not mapped precisely, use the main street plus its between-street reference.
-  if (streetName && intersection) {
-    const crossingText = new URLSearchParams();
-    crossingText.set("text", [streetName, "entre " + intersection[1].trim() + " y " + intersection[2].trim(), neighborhood, municipality, "La Habana", "Cuba"].filter(Boolean).join(", "));
-    add(crossingText);
-  }
-
-  const freeText = new URLSearchParams();
-  freeText.set("text", [clean, municipality, "La Habana", "Cuba"].join(", "));
-  add(freeText);
-
-  if (streetName) {
-    const streetText = new URLSearchParams();
-    streetText.set("text", [streetName, neighborhood, municipality, "La Habana", "Cuba"].filter(Boolean).join(", "));
-    streetText.set("type", "street");
-    add(streetText);
-    const broadStreetText = new URLSearchParams();
-    broadStreetText.set("text", [streetName, "Havana", "Cuba"].join(", "));
-    broadStreetText.set("type", "street");
-    add(broadStreetText);
-  }
-  return candidates;
-}
-
 const ROUTE_CACHE_VERSION = "geoapify-drive-v1";
 async function ensureDeliveryAddress(customer: any, destination: any, coordinates: { lat: number; lon: number } | null, routeAddress: string) {
   const query = db.from("clientes_direcciones_entrega").select("id,cliente_numero,nombre_receptor,telefono_receptor,provincia,municipio,barrio,direccion,referencias,latitud,longitud,geocodificacion_precision,geocodificacion_direccion")
@@ -257,168 +178,62 @@ Deno.serve(async (req: Request) => {
   const deliveryAddress = savedAddress.data;
 
   let place: any = null;
-  let precision: "address" | "street" | "coordinates" = "address";
-  let routePrecision: "address" | "street" | "coordinates" = "address";
-  let usedSavedCoordinates = false;
+  let routePrecision = "address";
+  let needsSave = false;
+  const savedPrecision = deliveryAddress.geocodificacion_precision;
+  const savedLabel = normalizedPlaceName(deliveryAddress.geocodificacion_direccion);
+  const savedPointOK = inBounds(Number(deliveryAddress.latitud), Number(deliveryAddress.longitud)) &&
+    (savedPrecision === "coordinates" || (["street", "address"].includes(savedPrecision) && !!savedLabel &&
+      !["havana", "la habana", "havana cuba", "la habana cuba", "havana la habana cuba"].includes(savedLabel)));
+  const block = blockLocation(normalizedDestination);
   if (hasCoordinates) {
     place = { lat: Number(suppliedCoordinates.lat), lon: Number(suppliedCoordinates.lon), formatted: routeAddress };
-    precision = "coordinates";
     routePrecision = "coordinates";
-  } else if (inBounds(Number(deliveryAddress.latitud), Number(deliveryAddress.longitud))) {
-    const savedPrecision = deliveryAddress.geocodificacion_precision === "street" ? "street" :
-      deliveryAddress.geocodificacion_precision === "address" ? "address" : "coordinates";
-    const normalizedSavedAddress = normalizedPlaceName(deliveryAddress.geocodificacion_direccion);
-    const isGenericCityFallback = savedPrecision === "address" &&
-      ["havana cuba", "la habana cuba", "havana la habana cuba"].includes(normalizedSavedAddress);
-    if (!isGenericCityFallback) {
-      usedSavedCoordinates = true;
-      place = {
-        lat: Number(deliveryAddress.latitud), lon: Number(deliveryAddress.longitud),
-        formatted: String(deliveryAddress.geocodificacion_direccion || routeAddress)
-      };
-      precision = savedPrecision;
-      routePrecision = savedPrecision;
-    } else {
-      const { error } = await db.from("clientes_direcciones_entrega").update({
-        latitud: null, longitud: null, geocodificacion_precision: null, geocodificacion_direccion: null
-      }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
-      if (error) return reply(503, pending("DESTINATION_CACHE_SAVE_FAILED"), cors);
-      deliveryAddress.latitud = null;
-      deliveryAddress.longitud = null;
-      deliveryAddress.geocodificacion_precision = null;
-      deliveryAddress.geocodificacion_direccion = null;
-    }
+  } else if (block && (!savedPointOK || savedPrecision === "street")) {
+    place = block;
+    routePrecision = "street";
+    needsSave = deliveryAddress.latitud !== block.lat || deliveryAddress.longitud !== block.lon || savedPrecision !== "street";
+  } else if (savedPointOK) {
+    // Stored matches lack the original provider ranking. Check the coordinates
+    // and precision before reuse, even when a new warehouse needs a route.
+    place = { lat: Number(deliveryAddress.latitud), lon: Number(deliveryAddress.longitud),
+      formatted: String(deliveryAddress.geocodificacion_direccion || routeAddress) };
+    routePrecision = savedPrecision;
   }
 
-  let cachedRoutes = new Map<string, any>();
-  if (place) {
-    const cache = await readRouteCache(deliveryAddress.id, origins, Number(place.lat), Number(place.lon));
-    if (cache.error) return reply(503, pending("ROUTE_CACHE_READ_FAILED"), cors);
-    cachedRoutes = cache.routes;
-  }
-  let pendingOrigins = [...origins.values()].filter(origin => !cachedRoutes.has(origin.id));
-  if (place && pendingOrigins.length === 0) {
-    const routes = [...cachedRoutes.values()];
-    const approximate = routes.some(route => route.precision === "street");
-    return reply(200, {
-      status: approximate ? "RUTAS_VIALES_APROXIMADAS" : "RUTAS_VIALES_REALES", reason: null,
-      destination: { lat: Number(place.lat), lon: Number(place.lon), formatted: String(place.formatted ?? routeAddress).slice(0, 240), precision: routePrecision },
-      routes, cache: { reused: routes.length, calculated: 0 }
-    }, cors);
-  }
-  const reservation = await db.rpc("ed_reserve_geoapify_credits", {
-    p_credits: pendingOrigins.length + (place ? 0 : 8)
-  });
-  if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
-  let approximatePlace: any = null;
-  let approximatePlaceScore = -1;
-  const requestedBuildingNumber = routeAddress.match(/\\bedificio\\s*(?:no\\.?\\s*)?#?\\s*(\\d+[a-z]?)\\b/i)?.[1] ?? "";
-  const approximateScore = (candidate: any, streetConfidence: number) => {
-    const indexedAddress = normalizedPlaceName([candidate?.housenumber, candidate?.address_line1, candidate?.formatted].filter(Boolean).join(" "));
-    const includesBuildingNumber = !!requestedBuildingNumber && indexedAddress.split(" ").includes(normalizedPlaceName(requestedBuildingNumber));
-    return (includesBuildingNumber ? 200 : 0) + (String(candidate?.result_type) === "building" ? 100 : 0) + streetConfidence;
-  };
-  for (const params of place ? [] : addressCandidates(routeAddress, destination.municipality.trim())) {
-    const geocodeUrl = new URL("https://api.geoapify.com/v1/geocode/search");
-    geocodeUrl.search = params.toString();
-    let geocoded: any;
-    try {
-      const response = await fetch(geocodeUrl, { signal: AbortSignal.timeout(10000), headers: { "Accept": "application/json" } });
-      if (!response.ok) return reply(502, pending("GEOCODING_PROVIDER_ERROR"), cors);
-      geocoded = await response.json();
-    } catch { return reply(502, pending("GEOCODING_UNAVAILABLE"), cors); }
-    const matches = Array.isArray(geocoded?.results) ? geocoded.results : [];
-    const candidate = matches[0];
-    if (!candidate) continue;
-    const candidateLat = Number(candidate.lat), candidateLon = Number(candidate.lon);
-    const confidence = Number(candidate.rank?.confidence);
-    const verifiedArea = normalizedPlaceName(candidate.city) === "havana" && streetReferenceMatchesMunicipality(candidate, destination.municipality.trim());
-    if (candidate.country_code === "cu" && inBounds(candidateLat, candidateLon) && verifiedArea &&
-        String(candidate.result_type) === "building" && Number.isFinite(confidence) && confidence >= 0.6) {
-      place = candidate;
-      precision = "address";
-      break;
+  if (!place) {
+    const reservation = await db.rpc("ed_reserve_geoapify_credits", { p_credits: 8 });
+    if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
+    const match = await geocode(normalizedDestination, GEOAPIFY_KEY);
+    if (!match.place) {
+      const reason = match.reason || "DESTINATION_NOT_CONFIRMED_IN_HAVANA";
+      return reply(reason === "DESTINATION_NOT_CONFIRMED_IN_HAVANA" ? 200 : 502, pending(reason), cors);
     }
-    const streetConfidence = Number(candidate.rank?.confidence_street_level);
-    if (candidate.country_code === "cu" && inBounds(candidateLat, candidateLon) && verifiedArea &&
-        ["street", "building"].includes(String(candidate.result_type)) && Number.isFinite(streetConfidence) && streetConfidence >= 0.75 &&
-        approximateScore(candidate, streetConfidence) > approximatePlaceScore) {
-      approximatePlace = candidate;
-      approximatePlaceScore = approximateScore(candidate, streetConfidence);
-    }
+    place = match.place;
+    routePrecision = match.precision ?? "street";
+    needsSave = true;
   }
-  if (!place && !hasCoordinates) {
-    const neighborhood = routeAddress.match(/\b(v[ií]bora|santos su[aá]rez|lawton|luyan[oó]|sevillano|vista alegre|tamarindo|jes[uú]s del monte|acosta)\b/i)?.[0] ?? "";
-    const street = routeAddress.match(/\bjos[eé]\s+a\.?\s*cortina\b/i)?.[0] ??
-      routeAddress.match(/\b(?:calle|calzada|avenida|ave\.?|carretera)\s+[^,;]+?(?=\s+(?:edificio|edif\.?|apto\.?|apartamento|entre)\b|[,;]|$)/i)?.[0] ?? "";
-    const queries = [
-      [routeAddress, destination.municipality.trim(), "La Habana", "Cuba"].join(", "),
-      [street, neighborhood, "Havana", "Cuba"].filter(Boolean).join(", "),
-    ].filter((query, index, all) => query && all.indexOf(query) === index);
-    for (const query of queries) {
-      const autocompleteUrl = new URL("https://api.geoapify.com/v1/geocode/autocomplete");
-      autocompleteUrl.searchParams.set("text", query);
-      autocompleteUrl.searchParams.set("filter", "rect:-83,22.7,-81.9,23.3|countrycode:cu");
-      autocompleteUrl.searchParams.set("format", "json");
-      autocompleteUrl.searchParams.set("limit", "1");
-      autocompleteUrl.searchParams.set("apiKey", GEOAPIFY_KEY);
-      if (query === queries[1] && street) autocompleteUrl.searchParams.set("type", "street");
-      try {
-        const response = await fetch(autocompleteUrl, { signal: AbortSignal.timeout(10000), headers: { "Accept": "application/json" } });
-        if (!response.ok) return reply(502, pending("GEOCODING_PROVIDER_ERROR"), cors);
-        const body = await response.json();
-        const candidate = Array.isArray(body?.results) ? body.results[0] : null;
-        const candidateLat = Number(candidate?.lat), candidateLon = Number(candidate?.lon);
-        const confidence = Number(candidate?.rank?.confidence);
-        const verifiedArea = normalizedPlaceName(candidate?.city) === "havana" && streetReferenceMatchesMunicipality(candidate, destination.municipality.trim());
-        if (candidate?.country_code === "cu" && inBounds(candidateLat, candidateLon) && Number.isFinite(confidence) && confidence >= 0.6 &&
-            candidate.result_type !== "street") {
-          place = candidate;
-          precision = "address";
-          break;
-        }
-        const streetConfidence = Number(candidate?.rank?.confidence_street_level);
-        if (candidate?.country_code === "cu" && inBounds(candidateLat, candidateLon) && verifiedArea &&
-            ["street", "building"].includes(String(candidate?.result_type)) && Number.isFinite(streetConfidence) &&
-            streetConfidence >= 0.75 && approximateScore(candidate, streetConfidence) > approximatePlaceScore) {
-          approximatePlace = candidate;
-          approximatePlaceScore = approximateScore(candidate, streetConfidence);
-        }
-      } catch { return reply(502, pending("GEOCODING_UNAVAILABLE"), cors); }
-    }
-  }
-  if (!place && approximatePlace) {
-    place = approximatePlace;
-    precision = "street";
-  }
-  if (!place) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
-  if (!usedSavedCoordinates) routePrecision = precision;
   const lat = Number(place.lat), lon = Number(place.lon);
-  if (!isGeocodedPlaceUsable(place, precision, destination.municipality.trim())) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
+  if (!inBounds(lat, lon)) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
   const formattedDestination = String(place.formatted ?? routeAddress).slice(0, 500);
-  if (!usedSavedCoordinates) {
+  if (needsSave) {
     const { error } = await db.from("clientes_direcciones_entrega").update({
       latitud: lat, longitud: lon, geocodificacion_precision: routePrecision,
       geocodificacion_direccion: formattedDestination, usado_en: new Date().toISOString()
     }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
     if (error) return reply(503, pending("DESTINATION_CACHE_SAVE_FAILED"), cors);
   }
-  if (cachedRoutes.size === 0 && origins.size > 0) {
-    const cache = await readRouteCache(deliveryAddress.id, origins, lat, lon);
-    if (cache.error) return reply(503, pending("ROUTE_CACHE_READ_FAILED"), cors);
-    cachedRoutes = cache.routes;
-    pendingOrigins = [...origins.values()].filter(origin => !cachedRoutes.has(origin.id));
+  const cache = await readRouteCache(deliveryAddress.id, origins, lat, lon);
+  if (cache.error) return reply(503, pending("ROUTE_CACHE_READ_FAILED"), cors);
+  const cachedRoutes = cache.routes;
+  for (const [id, route] of cachedRoutes) {
+    if (route.precision !== routePrecision) cachedRoutes.delete(id);
   }
-  if (pendingOrigins.length === 0) {
-    const routes = [...cachedRoutes.values()];
-    const approximate = routes.some(route => route.precision === "street");
-    return reply(200, {
-      status: approximate ? "RUTAS_VIALES_APROXIMADAS" : "RUTAS_VIALES_REALES", reason: null,
-      destination: { lat, lon, formatted: formattedDestination, precision: routePrecision },
-      routes, cache: { reused: routes.length, calculated: 0 }
-    }, cors);
+  const pendingOrigins = [...origins.values()].filter(origin => !cachedRoutes.has(origin.id));
+  if (pendingOrigins.length) {
+    const reservation = await db.rpc("ed_reserve_geoapify_credits", { p_credits: pendingOrigins.length });
+    if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
   }
-
   const freshRoutes: any[] = [];
   for (const point of pendingOrigins) {
     const routeUrl = new URL("https://api.geoapify.com/v1/routing");
@@ -464,7 +279,7 @@ Deno.serve(async (req: Request) => {
   const routes = [...origins.values()].map(origin => routeByOrigin.get(origin.id)).filter(Boolean);
   if (routes.length !== origins.size) return reply(503, pending("ROUTE_CACHE_INCOMPLETE"), cors);
   const farthest = [...routes].sort((a, b) => b.km - a.km)[0];
-  await db.from("clientes_direcciones_entrega").update({
+  if (freshRoutes.length || needsSave) await db.from("clientes_direcciones_entrega").update({
     distancia_km: farthest.km, punto_salida_id: farthest.originId,
     ruta_version: ROUTE_CACHE_VERSION, calculado_en: new Date().toISOString()
   }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);

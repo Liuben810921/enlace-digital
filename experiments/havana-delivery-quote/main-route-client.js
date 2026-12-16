@@ -7,13 +7,26 @@
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/i.test(token))throw Error('Sesión del cliente de prueba inválida.');
   if(!destination||destination.province!=='La Habana'||typeof destination.municipality!=='string'||typeof destination.address!=='string')throw Error('Dirección de prueba incompleta.');
   if(!Array.isArray(productIds)||!productIds.length||productIds.length>20||productIds.some(id=>typeof id!=='string'||!id.length)||new Set(productIds).size!==productIds.length)throw Error('Productos de prueba inválidos.');
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds}),cache:'no-store',credentials:'omit'});
-  let body;try{body=await response.json()}catch(e){throw Error('El servicio de rutas devolvió una respuesta inválida.');}
-  const messages={GEOAPIFY_API_KEY_NOT_CONFIGURED:'Falta configurar la clave de Geoapify en los secretos de la función principal.',CUSTOMER_SESSION_INVALID:'La sesión del cliente venció. Inicia sesión de nuevo.',DESTINATION_AMBIGUOUS:'Geoapify encontró varias ubicaciones posibles. Completa mejor la dirección.',DESTINATION_NOT_FOUND:'No se pudo ubicar esa dirección en el mapa.',DESTINATION_NOT_CONFIRMED_IN_HAVANA:'El mapa no confirmó una ubicación precisa dentro de La Habana.',PRODUCT_ORIGIN_NOT_VERIFIED:'El producto y el almacén seleccionado ya no coinciden en la base principal.',MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED:'Se agotó el presupuesto diario de rutas de la tienda principal.'};
+  const retry='El mapa no respondió. Pulsa «Calcular distancia de entrega» para volver a intentarlo.';
+  const refine='No pudimos ubicar esa dirección en el municipio elegido. Revisa la calle, el número y las entrecalles. El GPS es opcional.';
+  let response,body;
+  try{
+   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds}),cache:'no-store',credentials:'omit'});
+   body=await response.json();
+  }catch{throw Error(retry)}
+  const messages={
+   CUSTOMER_SESSION_INVALID:'Tu sesión venció. Vuelve a iniciar sesión para calcular la entrega.',
+   DESTINATION_AMBIGUOUS:refine,DESTINATION_NOT_FOUND:refine,DESTINATION_NOT_CONFIRMED_IN_HAVANA:refine,
+   INVALID_DELIVERY_CONTEXT:'Revisa la dirección de entrega y el municipio seleccionado.',
+   PRODUCT_ORIGIN_NOT_VERIFIED:'Falta confirmar el almacén de un producto del carrito. Contacta con la tienda.',
+   MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED:'Hoy se alcanzó el límite de consultas al mapa. Contacta con la tienda para confirmar la entrega.',
+   ROAD_ROUTE_NOT_AVAILABLE:'No encontramos una ruta por carretera. Revisa la ubicación de entrega.',
+   GEOCODING_UNAVAILABLE:retry,GEOCODING_PROVIDER_ERROR:retry,ROUTING_UNAVAILABLE:retry,ROUTING_PROVIDER_ERROR:retry
+  };
   if(!response.ok||body?.status==='PENDIENTE'){
-   throw Error(messages[body?.reason]||'Rutas de base principal pendientes: '+String(body?.reason||response.status));
+   throw Error(messages[body?.reason]||'No pudimos calcular la entrega. Vuelve a intentarlo en unos minutos.');
   }
-  const allowedRouteStatus=body?.status==='RUTAS_VIALES_APROXIMADAS'?'approximate':'verified';if(!['RUTAS_VIALES_REALES','RUTAS_VIALES_APROXIMADAS'].includes(body?.status)||!Array.isArray(body.routes)||!body.routes.length||!body.destination||!Number.isFinite(body.destination.lat)||!Number.isFinite(body.destination.lon)||body.routes.some(r=>r?.status!==allowedRouteStatus||typeof r.originId!=='string'||!Number.isFinite(r.km)||r.km<0||!Number.isFinite(r.durationSeconds)))throw Error('La ruta no superó la validación de base principal.');
+  const allowedRouteStatus=body?.status==='RUTAS_VIALES_APROXIMADAS'?'approximate':'verified';if(!['RUTAS_VIALES_REALES','RUTAS_VIALES_APROXIMADAS'].includes(body?.status)||!Array.isArray(body.routes)||!body.routes.length||!body.destination||!Number.isFinite(body.destination.lat)||!Number.isFinite(body.destination.lon)||body.routes.some(r=>r?.status!==allowedRouteStatus||typeof r.originId!=='string'||!Number.isFinite(r.km)||r.km<0||!Number.isFinite(r.durationSeconds)))throw Error('No pudimos verificar la distancia. Vuelve a intentarlo.');
   return body;
  }
  if(root)root.EDMainRouteClient=Object.freeze({calculate});
