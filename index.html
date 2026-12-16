@@ -1517,10 +1517,7 @@ function edDeliverySaveCheckoutPreparation(){
  }catch(e){return alert('No se pudieron comprobar las dependencias.')}
  const quote=review.deliveryQuote;
  const deliveryQuote=quote&&Number.isSafeInteger(quote.approximateKm)&&quote.approximateKm>=0&&Number.isFinite(Number(quote.messengerCostCUP))&&Number.isFinite(Number(quote.customerShippingCUP))?{approximateKm:quote.approximateKm,messengerCostCUP:Number(quote.messengerCostCUP),customerShippingCUP:Number(quote.customerShippingCUP),companyShippingExpenseCUP:Number(quote.companyShippingExpenseCUP),shippingFree:quote.shippingFree===true,tariffType:quote.tariffType,calculatedAt:quote.calculatedAt}:null;
- const sourceRecipient=review.deliveryRecipient||{};
- const cleanRecipient={name:String(sourceRecipient.name||'').trim().slice(0,120),phone:String(sourceRecipient.phone||'').trim().slice(0,40),province:String(sourceRecipient.province||'').trim().slice(0,100),municipality:String(sourceRecipient.municipality||'').trim().slice(0,100),neighborhood:String(sourceRecipient.neighborhood||'').trim().slice(0,120),address:String(sourceRecipient.address||'').trim().slice(0,300),references:String(sourceRecipient.references||'').trim().slice(0,300)};
- if(!cleanRecipient.name||!cleanRecipient.phone||!cleanRecipient.address)return alert('La preparación no contiene un destinatario y una dirección válidos. Vuelve a revisar el checkout.');
- const draft={version:1,status:'PENDIENTE',assignments,deliveryQuote,deliveryRecipient:cleanRecipient,createdAt:new Date().toISOString()};
+ const draft={version:1,status:'PENDIENTE',assignments,deliveryQuote,createdAt:new Date().toISOString()};
  try{
   const encoded=JSON.stringify(draft);
   localStorage.setItem(ED_CHECKOUT_PREPARATION_DRAFT_KEY,encoded);
@@ -1546,9 +1543,7 @@ function edDeliveryLoadCheckoutPreparation(){
  const quote=draft.deliveryQuote&&Number.isSafeInteger(draft.deliveryQuote.approximateKm)&&Number.isFinite(Number(draft.deliveryQuote.customerShippingCUP))&&Number.isFinite(Number(draft.deliveryQuote.messengerCostCUP))?draft.deliveryQuote:null;
  const money=value=>Number(value).toLocaleString('es-ES');
  const quoteSummary=quote?' · Distancia aproximada: '+quote.approximateKm+' km · Cliente paga: '+(quote.shippingFree?'Gratis':money(quote.customerShippingCUP)+' CUP')+' · Costo interno del mensajero: '+money(quote.messengerCostCUP)+' CUP':' · Sin cálculo de mensajería guardado';
- const recipient=draft.deliveryRecipient&&typeof draft.deliveryRecipient==='object'?draft.deliveryRecipient:null;
- const destination=recipient?[recipient.name,recipient.phone,[recipient.province,recipient.municipality,recipient.neighborhood,recipient.address].filter(Boolean).join(', '),recipient.references?'Referencia: '+recipient.references:''].filter(Boolean).join(' · '):'Sin destinatario en esta preparación anterior';
- output.textContent='PENDIENTE · Preparación del checkout: '+lines.map(x=>x.name+(x.color?' ('+x.color+')':'')+' × '+x.qty+' → '+x.origin).join(' | ')+quoteSummary+' · Destinatario y entrega: '+destination+'. Selecciones verificadas en este momento; sin reserva ni pedido.';
+ output.textContent='PENDIENTE · Preparación del checkout: '+lines.map(x=>x.name+(x.color?' ('+x.color+')':'')+' × '+x.qty+' → '+x.origin).join(' | ')+quoteSummary+'. Selecciones verificadas en este momento; sin reserva ni pedido.';
  return true;
 }
 function edDeliveryCheckoutAssignmentsValidate(assignments){
@@ -1784,7 +1779,7 @@ async function edOfficialOrderPreview(selectedId=null){
  if(!Number.isFinite(total)){alert('El importe total no es válido. Revisa los precios y cantidades.');return;}
  const deliveryPreview=edDeliveryCheckoutPreview(lines);
  const reviewFingerprint=JSON.stringify({cart:cart.map(c=>({id:c.id,qty:c.qty,color:c.color||''})),products:lines.map(x=>({id:x.product.id,price:x.product.price,qty:x.product.qty,colors:x.product.colors||[],origen_producto:x.product.origen_producto,disponible:x.product.disponible,archivado:x.product.archivado})),recipient,choice,profile:edCustomerProfile});
- edSimulatedCheckoutReview={fingerprint:reviewFingerprint,choice,deliverySnapshot:deliveryPreview.snapshot||null,deliveryRecipient:{name:String(recipient.nombre||''),phone:String(recipient.telefono||''),province:String(recipient.provincia||''),municipality:String(recipient.municipio||''),neighborhood:String(recipient.barrio||''),address:String(recipient.direccion||''),references:String(recipient.referencias||'')}};
+ edSimulatedCheckoutReview={fingerprint:reviewFingerprint,choice,deliverySnapshot:deliveryPreview.snapshot||null};
  modal('<h2>Finalizar compra</h2><p class="alert">MODO PRUEBA: no se registran ni envían pedidos reales, no se cobra y no se descuenta inventario.</p>'+
  '<p><strong>Cliente:</strong> '+esc(edCustomerProfile.nombre)+'</p><p><strong>Destinatario:</strong> '+esc(recipient.nombre)+' · '+esc(recipient.telefono)+'</p>'+
  '<p><strong>Entrega:</strong> '+esc([recipient.provincia,recipient.municipio,recipient.barrio,recipient.direccion].filter(Boolean).join(', '))+'</p>'+
