@@ -1309,6 +1309,9 @@ function edDeliveryAddressDisplay(municipality,address){
  }
  return [m,a].filter(Boolean).join(', ');
 }
+function edDeliveryAddressKey(province,municipality,address){
+ return [province,municipality,edDeliveryAddressDisplay(municipality,address)].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').replace(/[^a-z0-9]+/g,' ').trim();
+}
 async function edOfficialRecipientCheckout(selectedId=null){
  if(!edCustomerProfile)return edOfficialCustomerLogin();
  if(selectedId==='new')return edOfficialRecipientNew();
@@ -1316,7 +1319,9 @@ async function edOfficialRecipientCheckout(selectedId=null){
  if(selectedId!==null&&edCustomerRecipients.some(r=>String(r.id)===String(selectedId)))return edOfficialOrderPreview(selectedId);
  const c=edCustomerProfile;
  const habitual=c.residencia==='cuba'&&c.direccion_habitual?'<label style="display:block;margin:9px 0"><input type="radio" name="edDirectAddress" value="self" checked> Mi dirección habitual · '+esc(edDeliveryAddressDisplay(c.municipio,c.direccion_habitual))+'</label>':'';
- const selfLocations=edCustomerDeliveryLocations.filter(r=>r.nombre_receptor===c.nombre);
+ const seenLocationKeys=new Set();
+ if(c.residencia==='cuba'&&c.direccion_habitual)seenLocationKeys.add(edDeliveryAddressKey(c.provincia,c.municipio,c.direccion_habitual));
+ const selfLocations=edCustomerDeliveryLocations.filter(r=>r.nombre_receptor===c.nombre).filter(r=>{const key=edDeliveryAddressKey(r.provincia,r.municipio,r.direccion);if(seenLocationKeys.has(key))return false;seenLocationKeys.add(key);return true});
  const past=selfLocations.map((r,i)=>'<label style="display:block;margin:9px 0"><input type="radio" name="edDirectAddress" value="location:'+Number(r.id)+'" '+(!habitual&&i===0?'checked':'')+'> '+esc(edDeliveryAddressDisplay(r.municipio,r.direccion))+'</label>').join('');
  const recipients=edCustomerRecipients.map(r=>'<div style="margin:9px 0"><label style="display:block"><input type="radio" name="edDirectRecipient" value="'+Number(r.id)+'"> '+esc(r.nombre)+' · '+esc([r.municipio,r.direccion].filter(Boolean).join(', '))+'</label><button class="secondary" style="width:100%;margin-top:5px" onclick="edOfficialRecipientEdit('+Number(r.id)+')">Editar datos de este destinatario</button></div>').join('');
  modal('<h2>Finalizar compra · Prueba</h2><p class="alert">SIMULACIÓN: los pedidos reales están desactivados. No se realizan cobros, envíos ni descuentos de inventario.</p>'+
