@@ -3,6 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const html=fs.readFileSync('index.html','utf8');
 const part=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+1);assert(i>=0&&j>i,a);return html.slice(i,j)};
 const src=[
+  part('function edDeliveryAddressDisplay(','function edOfficialDirectToggle('),
   part('const ED_CUBA_MUNICIPIOS=','function edOfficialRecipientEdit('),
   part('function edDeliveryPreparationGroups(','const ED_CHECKOUT_PREPARATION_DRAFT_KEY'),
   part('function edDeliveryPreparationConfirm(','function edOfficialRecipientSelect(')
@@ -106,4 +107,22 @@ test('lists all 15 municipalities and keeps short Havana intersections usable wi
   }
   assert.ok(count>=497);
   assert.equal(s.ctx.edHavanaStreet('La Habana','23 y L'),'Calle 23 y L');
+});
+
+test('the same crossing in two barrios keeps separate choices and the correct map points',async()=>{
+  const s=shop(),m='Boyeros',address='Calle 1 y 2';
+  const row={provincia:'La Habana',municipio:m,direccion:address,nombre_receptor:base.nombre};
+  Object.assign(s.ctx.edCustomerProfile,{municipio:m,barrio:'Calabazar',direccion_habitual:address});
+  s.ctx.edCustomerDeliveryLocations=[{...row,id:2,barrio:'Calabazar',direccion:address+', Boyeros'},
+    {...row,id:3,barrio:'Santiago de las Vegas'}];
+  await s.ctx.edOfficialRecipientCheckout();
+  assert.doesNotMatch(s.rendered(),/location:2/);
+  assert.match(s.rendered(),/location:3/);
+  assert.match(s.rendered(),/Calabazar/);
+  assert.match(s.rendered(),/Santiago de las Vegas/);
+  await s.start('self');await s.start('location:3');
+  const {localDestination}=await import('../supabase/functions/ed-geoapify-routing/place-validation.mjs');
+  const [a,b]=s.requests.map(r=>localDestination(r.destination));
+  assert.ok(a&&b&&Math.abs(a.lat-b.lat)>0.04);
+  assert.equal(localDestination({municipality:m,address}),null);
 });
