@@ -40,9 +40,11 @@ function streetReferenceMatchesMunicipality(place: any, municipality: string) {
   return false;
 }
 function addressCandidates(address: string, municipality: string) {
-  const building = address.match(/\bedificio\s*(?:no\.?\s*)?#?\s*(\d+[a-z]?)\b/i);
-  const streetName = address.match(/\bjos[eé]\s+a\.?\s*cortina\b/i)?.[0] ??
-    address.match(/\b(?:calle|calzada|avenida|ave\.?|carretera)\s+[^,;]+?(?=\s+(?:edificio|edif\.?|apto\.?|apartamento|entre)\b|[,;]|$)/i)?.[0] ?? "";
+  const building = address.match(/\\bedificio\\s*(?:no\\.?\\s*)?#?\\s*(\\d+[a-z]?)\\b/i) ??
+    address.match(/(?:^|\\s)#\\s*(\\d+[a-z]?)\\b/i);
+  const streetName = address.match(/\\bjos[eé]\\s+a\\.?\\s*cortina\\b/i)?.[0] ??
+    address.match(/\\b(?:calle|calzada|avenida|ave\\.?|carretera)\\s+[^,;]+?(?=\\s+(?:edificio|edif\\.?|apto\\.?|apartamento|entre)\\b|[,;]|$)/i)?.[0] ??
+    address.match(/^\\s*(\\d+[a-z]?)\\s*(?=#\\s*\\d+\\b)/i)?.[1] ?? "";
   const neighborhood = address.match(/\b(v[ií]bora|santos su[aá]rez|lawton|luyan[oó]|sevillano|vista alegre|tamarindo|jes[uú]s del monte|acosta)\b/i)?.[0] ?? "";
   const intersection = address.match(/\bentre\s+(.+?)\s+y\s+([^,;.]+)/i);
   const clean = address
@@ -263,14 +265,29 @@ Deno.serve(async (req: Request) => {
     precision = "coordinates";
     routePrecision = "coordinates";
   } else if (inBounds(Number(deliveryAddress.latitud), Number(deliveryAddress.longitud))) {
-    usedSavedCoordinates = true;
-    place = {
-      lat: Number(deliveryAddress.latitud), lon: Number(deliveryAddress.longitud),
-      formatted: String(deliveryAddress.geocodificacion_direccion || routeAddress)
-    };
-    precision = "coordinates";
-    routePrecision = deliveryAddress.geocodificacion_precision === "street" ? "street" :
+    const savedPrecision = deliveryAddress.geocodificacion_precision === "street" ? "street" :
       deliveryAddress.geocodificacion_precision === "address" ? "address" : "coordinates";
+    const normalizedSavedAddress = normalizedPlaceName(deliveryAddress.geocodificacion_direccion);
+    const isGenericCityFallback = savedPrecision === "address" &&
+      ["havana cuba", "la habana cuba", "havana la habana cuba"].includes(normalizedSavedAddress);
+    if (!isGenericCityFallback) {
+      usedSavedCoordinates = true;
+      place = {
+        lat: Number(deliveryAddress.latitud), lon: Number(deliveryAddress.longitud),
+        formatted: String(deliveryAddress.geocodificacion_direccion || routeAddress)
+      };
+      precision = savedPrecision;
+      routePrecision = savedPrecision;
+    } else {
+      const { error } = await db.from("clientes_direcciones_entrega").update({
+        latitud: null, longitud: null, geocodificacion_precision: null, geocodificacion_direccion: null
+      }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
+      if (error) return reply(503, pending("DESTINATION_CACHE_SAVE_FAILED"), cors);
+      deliveryAddress.latitud = null;
+      deliveryAddress.longitud = null;
+      deliveryAddress.geocodificacion_precision = null;
+      deliveryAddress.geocodificacion_direccion = null;
+    }
   }
 
   let cachedRoutes = new Map<string, any>();
@@ -316,8 +333,8 @@ Deno.serve(async (req: Request) => {
     const candidateLat = Number(candidate.lat), candidateLon = Number(candidate.lon);
     const confidence = Number(candidate.rank?.confidence);
     const verifiedArea = normalizedPlaceName(candidate.city) === "havana" && streetReferenceMatchesMunicipality(candidate, destination.municipality.trim());
-    if (candidate.country_code === "cu" && inBounds(candidateLat, candidateLon) && Number.isFinite(confidence) && confidence >= 0.6 &&
-        candidate.result_type !== "street") {
+    if (candidate.country_code === "cu" && inBounds(candidateLat, candidateLon) && verifiedArea &&
+        String(candidate.result_type) === "building" && Number.isFinite(confidence) && confidence >= 0.6) {
       place = candidate;
       precision = "address";
       break;
