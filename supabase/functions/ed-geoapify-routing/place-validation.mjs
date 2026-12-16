@@ -19,7 +19,7 @@ export function isGeocodedPlaceUsable(place, precision, municipality) {
   const lat = Number(place?.lat), lon = Number(place?.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < BOUNDS.latMin || lat > BOUNDS.latMax || lon < BOUNDS.lonMin || lon > BOUNDS.lonMax) return false;
   if (precision === "coordinates") return true;
-  if (precision === "address") return Number.isFinite(Number(place?.rank?.confidence)) && Number(place.rank.confidence) >= 0.6;
+  if (precision === "address") return place?.country_code === "cu" && normalizedPlaceName(place?.city) === "havana" && String(place?.result_type) === "building" && streetReferenceMatchesMunicipality(place, municipality) && Number.isFinite(Number(place?.rank?.confidence)) && Number(place.rank.confidence) >= 0.6;
   if (precision !== "street") return false;
   return place?.country_code === "cu" && normalizedPlaceName(place?.city) === "havana" &&
     ["street", "building"].includes(String(place?.result_type)) &&
