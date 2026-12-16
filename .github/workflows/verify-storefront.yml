@@ -6,6 +6,7 @@ on:
       - index.html
       - .github/workflows/verify-storefront.yml
       - tests/customer-order-flow.cjs
+      - tests/catalog-prices.cjs
       - tests/havana-checkout.test.cjs
       - supabase/functions/ed-geoapify-routing/**
       - experiments/havana-delivery-quote/main-route-client.js
@@ -73,6 +74,8 @@ jobs:
           assert(!html.includes('function edCustomerSaveRecipient('),'Obsolete recipient endpoint');
           console.log('Inline JavaScript syntax and customer safeguards verified');
           NODE
+      - name: Check product price spacing in Chrome
+        run: node tests/catalog-prices.cjs
       - name: Execute mocked customer order flow tests
         run: node tests/customer-order-flow.cjs
       - name: Verify Havana delivery map, cache, rates and warehouse selection offline

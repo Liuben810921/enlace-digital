@@ -190,7 +190,6 @@
 .catalog-phone-specs .tech-chip small{font-size:9px}
 .catalog-phone-specs .tech-chip strong{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:650px){
- #products .product.phone-product .details,#deptProducts .product.phone-product .details{grid-template-rows:14px 22px 38px 28px 36px!important}
  #products .product.phone-product .tech-row,#deptProducts .product.phone-product .tech-row{height:38px!important;min-height:0!important;justify-content:center}
  #products .product.phone-product .catalog-phone-specs,#deptProducts .product.phone-product .catalog-phone-specs{height:36px}
  #products .product.phone-product .catalog-phone-specs .tech-chip,#deptProducts .product.phone-product .catalog-phone-specs .tech-chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
@@ -309,7 +308,7 @@
  }
  #products .tech-row,#deptProducts .tech-row{
   display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;
-  width:100%;height:84px;min-height:0;overflow:visible!important;
+  width:100%;height:auto;min-height:84px;overflow:visible!important;
   align-items:stretch!important;gap:5px!important;
  }
  #products .tech-row>.laptop-processor,#deptProducts .tech-row>.laptop-processor{
@@ -671,7 +670,9 @@ button.headbtn:focus-visible{outline:3px solid #b9f7ff;outline-offset:3px}
 }
 /* Anclaje estructural: los nombres comparten el mismo origen vertical de la ficha. */
 #products .product .details::before,#deptProducts .product .details::before{content:'';display:block;grid-row:1;min-height:0;pointer-events:none!important}
-#products .product .details .tech-row,#deptProducts .product .details .tech-row{grid-row:2!important}
+#products .product .details .tech-row,#deptProducts .product .details .tech-row{
+ grid-row:2!important;flex-wrap:nowrap;min-width:0;margin:0;
+}
 #products .product .details .price,#deptProducts .product .details .price{grid-row:3!important}
 #products .product .details .catalog-actions,#deptProducts .product .details .catalog-actions{grid-row:4!important}
 #products .product .details,#deptProducts .product .details{position:relative!important}
@@ -690,7 +691,9 @@ button.headbtn:focus-visible{outline:3px solid #b9f7ff;outline-offset:3px}
 /* Filas adaptativas: un renglón si ambos nombres caben; dos si alguno necesita dos. */
 #products .product .details,#deptProducts .product .details{
  display:grid!important;
- grid-template-rows:var(--ed-name-height,22px) 84px 40px 36px!important;
+ /* La ficha técnica puede ocupar más de 84 px. El precio siempre empieza después. */
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:var(--ed-name-height,22px) minmax(max-content,1fr) 40px minmax(36px,auto)!important;
  align-content:start!important;
  align-items:start!important;
  gap:5px!important;
@@ -709,7 +712,7 @@ button.headbtn:focus-visible{outline:3px solid #b9f7ff;outline-offset:3px}
  height:40px!important;margin:0!important;
 }
 #products .product.no-tech-product .details,#deptProducts .product.no-tech-product .details{
- grid-template-rows:var(--ed-name-height,22px) 0px 40px 36px!important;
+ grid-template-rows:var(--ed-name-height,22px) 0px 40px minmax(36px,auto)!important;
 }
 /* Regla definitiva al final de la cascada: el título no puede centrarse en la
    reserva de dos líneas. Evita que declaraciones posteriores de display:block
