@@ -75,7 +75,10 @@ async function readRouteCache(addressId: number, origins: Map<string, { id: stri
   const routes = new Map<string, any>();
   for (const row of data ?? []) {
     const origin = origins.get(row.punto_salida_id);
-    if (!origin || Number(row.origen_latitud) !== origin.lat || Number(row.origen_longitud) !== origin.lon ||
+    if (!origin || row.distancia_km == null || row.duracion_segundos == null ||
+        !Number.isFinite(Number(row.distancia_km)) || Number(row.distancia_km)<0 || Number(row.distancia_km)>300 ||
+        !Number.isSafeInteger(Number(row.duracion_segundos)) || Number(row.duracion_segundos)<0 ||
+        Number(row.origen_latitud) !== origin.lat || Number(row.origen_longitud) !== origin.lon ||
         Number(row.destino_latitud) !== lat || Number(row.destino_longitud) !== lon) continue;
     routes.set(origin.id, {
       originId: origin.id, originName: origin.name, km: Number(row.distancia_km), billableKm: Math.max(3, Math.round(Number(row.distancia_km))),
@@ -152,22 +155,33 @@ Deno.serve(async (req: Request) => {
   const customer = session.data;
 
   const origins = new Map<string, { id: string; name: string; lat: number; lon: number }>();
+  // Rebuild the current product links on every request. Distances can be
+  // shared across customers but a cached route must never assign a product.
+  const productsByOrigin = new Map<string, Set<string>>();
+  function link(originId: string, productId: string) {
+    const ids = productsByOrigin.get(originId) ?? new Set<string>();
+    ids.add(productId);
+    productsByOrigin.set(originId, ids);
+  }
   if (resolveByProduct) {
     for (const productId of productIds as string[]) {
       const resolved = await db.rpc("ed_geoapify_route_origins_for_product", { p_product_id: productId });
       if (resolved.error || !Array.isArray(resolved.data) || !resolved.data.length) return reply(409, pending("PRODUCT_ORIGIN_NOT_VERIFIED"), cors);
       for (const origin of resolved.data) {
         if (!origin || typeof origin.id !== "string" || !origin.id || !inBounds(Number(origin.lat), Number(origin.lon))) return reply(409, pending("PRODUCT_ORIGIN_NOT_VERIFIED"), cors);
+        link(origin.id, productId);
         origins.set(origin.id, { id: origin.id, name: String(origin.name || origin.id), lat: Number(origin.lat), lon: Number(origin.lon) });
       }
     }
   } else {
     for (const item of assignments) {
       const checked = await db.rpc("ed_geoapify_route_origin_valid", { p_product_id: item.productId, p_origin_id: item.originId });
-      if (checked.error || !checked.data || !inBounds(Number(checked.data.lat), Number(checked.data.lon))) {
+      const result = Array.isArray(checked.data) ? (checked.data.length===1 ? checked.data[0] : null) : checked.data;
+      if (checked.error || result?.id !== item.originId || !inBounds(Number(result.lat), Number(result.lon))) {
         return reply(409, pending("PRODUCT_ORIGIN_NOT_VERIFIED"), cors);
       }
-      origins.set(item.originId, checked.data);
+      link(item.originId,item.productId);
+      origins.set(item.originId,{id:item.originId,name:String(result.name||item.originId),lat:Number(result.lat),lon:Number(result.lon)});
     }
   }
   if (origins.size < 1 || origins.size > 10) return reply(400, pending("TOO_MANY_ORIGINS"), cors);
@@ -271,7 +285,7 @@ Deno.serve(async (req: Request) => {
       if (!response.ok) return reply(502, pending("ROUTING_PROVIDER_ERROR"), cors);
       const body = await response.json();
       const feature = body?.features?.length === 1 ? body.features[0] : null;
-      const meters = Number(feature?.properties?.distance), seconds = Number(feature?.properties?.time);
+      const meters = feature?.properties?.distance, seconds = feature?.properties?.time;
       if (!feature || !["LineString", "MultiLineString"].includes(feature?.geometry?.type) ||
           !Number.isFinite(meters) || meters < 0 || meters > 300000 || !Number.isFinite(seconds) || seconds < 0) {
         return reply(200, pending("ROAD_ROUTE_NOT_AVAILABLE"), cors);
@@ -318,7 +332,7 @@ Deno.serve(async (req: Request) => {
     status: approximate ? "RUTAS_VIALES_APROXIMADAS" : "RUTAS_VIALES_REALES",
     reason: null,
     destination: { lat, lon, formatted: formattedDestination, precision: routePrecision },
-    routes,
-    cache: { reused: privateHits, calculated: personalWrites.length }
+    routes: routes.map(r => ({ ...r, productIds: [...(productsByOrigin.get(r.originId) ?? [])] })),
+    cache: { reused: privateHits, stored: personalWrites.length }
   }, cors);
 });

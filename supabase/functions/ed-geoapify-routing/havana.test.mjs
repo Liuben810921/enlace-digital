@@ -87,15 +87,16 @@ test("reject other municipalities, non-Havana, ambiguous and disconnected street
 });
 
 const code = stripTypeScriptTypes(readFileSync(new URL("./index.ts",import.meta.url),"utf8").replace(/^import .*$/gm,""));
-function shop(){
+function shop(options={}){
   const tables=new Map(), calls={search:0,route:0,credits:0};
   const depot={id:"warehouse",name:"Almacén",lat:23.13,lon:-82.38};
   let user=1, handler, provider=[];
   const db={
     async rpc(name,params){
       if(name==="ed_cliente_sesion_privada")return {data:{numero:user,nombre:"Prueba "+user,telefono:"00000000"}};
-      if(name==="ed_geoapify_route_origins_for_product")return {data:[depot]};
-      if(name==="ed_reserve_geoapify_credits"){calls.credits+=params.p_credits;return {data:true}}
+      if(name==="ed_geoapify_route_origins_for_product")return {data:options.origins?.(params.p_product_id,depot)??[depot]};
+      if(name==="ed_geoapify_route_origin_valid")return {data:[depot]};
+      if(name==="ed_reserve_geoapify_credits"){calls.credits+=params.p_credits;return {data:options.allowCredits!==false}}
       throw Error(name);
     },
     from(table){
@@ -124,6 +125,7 @@ function shop(){
   const fetch=async url=>{
     if(url.pathname==="/v1/routing"){
       calls.route++;
+      if(options.road)return options.road();
       return Response.json({features:[{geometry:{type:"LineString"},properties:{distance:8780,time:840}}]});
     }
     calls.search++;
@@ -132,14 +134,14 @@ function shop(){
   runInNewContext(code,{createClient:()=>db,Deno:{env:{get:()=> "offline"},serve:fn=>{handler=fn}},
     normalizedPlaceName,municipalName,withinMunicipality,parseStreet,deliveryCache,
     geocode:(dest,key)=>geocode(dest,key,fetch),blockLocation,URL,Request,Response,Headers,AbortSignal,TextEncoder,crypto,fetch,console});
-  async function request(id,dest){
+  async function request(id,dest,selection={productIds:["11"]}){
     user=id;
     const req=new Request("https://example.invalid/route",{method:"POST",
       headers:{origin:"https://liuben810921.github.io",authorization:"Bearer "+"a".repeat(64),"content-type":"application/json"},
-      body:JSON.stringify({productIds:["11"],destination:{province:"La Habana",...dest}})});
+      body:JSON.stringify({...selection,destination:{province:"La Habana",...dest}})});
     return (await handler(req)).json();
   }
-  return {request,calls,depot,tables,provider};
+  return {request,calls,depot,tables,provider,handler};
 }
 test("all municipalities use OSM before the provider, with reusable road distances", async()=>{
   const s=shop();
@@ -193,4 +195,58 @@ test("manual GPS is private and an unmatched intersection cannot be replaced by 
   assert.equal((await s.request(2,dest)).status,"PENDIENTE");
   assert.equal((await s.request(3,{...dest,municipality:"Playa",coordinates})).status,"PENDIENTE");
   assert.equal(s.calls.route,1);
+});
+
+const vedado={municipality:"Plaza de la Revolución",address:"Calle 23 y L"};
+test("a cache hit rechecks products and cannot transfer another product's warehouse",async()=>{
+  const s=shop({origins:(id,d)=>id==="inactive"?[]:[d]});
+  let a=await s.request(1,vedado,{productIds:["11","12"]});
+  assert.deepEqual(a.routes[0].productIds,["11","12"]);
+  let b=await s.request(2,vedado,{productIds:["13"]});
+  assert.deepEqual(b.routes[0].productIds,["13"]);
+  const c=await s.request(3,vedado,{productIds:["inactive"]});
+  assert.equal(c.reason,"PRODUCT_ORIGIN_NOT_VERIFIED");
+  assert.equal(s.calls.route,1);
+});
+test("a table-valued warehouse lookup must return the requested warehouse",async()=>{
+  const s=shop(),selection=id=>({assignments:[{productId:"11",originId:id}]});
+  assert.equal((await s.request(1,vedado,selection("wrong"))).reason,"PRODUCT_ORIGIN_NOT_VERIFIED");
+  const a=await s.request(1,vedado,selection("warehouse"));
+  assert.deepEqual(a.routes[0].productIds,["11"]);
+});
+test("incomplete road data never triggers a minimum fee or a cached route",async()=>{
+  for(const distance of [null,"",false,-1,300001]){
+    const s=shop({road:()=>Response.json({features:[{geometry:{type:"LineString"},properties:{distance,time:10}}]})});
+    const a=await s.request(1,vedado);
+    assert.equal(a.reason,"ROAD_ROUTE_NOT_AVAILABLE",JSON.stringify(distance));
+    assert.equal(s.tables.get("ed_delivery_distance_cache")?.length||0,0);
+  }
+});
+test("budget, timeout and provider failure never return a quote",async()=>{
+  for(const [options,reason] of [
+    [{allowCredits:false},"MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"],
+    [{road:()=>{throw Error("timeout")}},"ROUTING_UNAVAILABLE"],
+    [{road:()=>new Response(null,{status:503})},"ROUTING_PROVIDER_ERROR"]
+  ]){
+    const s=shop(options),a=await s.request(1,vedado);
+    assert.equal(a.reason,reason);assert.deepEqual(a.routes,[]);
+    if(options.allowCredits===false)assert.equal(s.calls.route,0);
+  }
+});
+test("customer's own cached route and another customer's shared route work with no credits",async()=>{
+  const options={allowCredits:true},s=shop(options);
+  const first=await s.request(1,vedado);options.allowCredits=false;
+  for(const id of [1,2])assert.deepEqual((await s.request(id,vedado)).routes,first.routes);
+  assert.deepEqual(s.calls,{search:0,route:1,credits:1});
+});
+test("missing session, missing warehouse, outside Havana and duplicate products never reach maps",async()=>{
+  const s=shop(),origin="https://liuben810921.github.io";
+  const preflight=await s.handler(new Request("https://example.invalid",{method:"OPTIONS",headers:{origin}}));
+  assert.equal(preflight.status,204);assert.equal(preflight.headers.get("access-control-allow-origin"),origin);
+  const r=await s.handler(new Request("https://example.invalid",{method:"POST",headers:{origin,"content-type":"application/json"},body:"{}"}));
+  assert.equal(r.status,401);
+  assert.equal((await s.request(1,vedado,{productIds:[]})).status,"PENDIENTE");
+  assert.equal((await s.request(1,{...vedado,province:"Matanzas"})).status,"PENDIENTE");
+  assert.equal((await s.request(1,vedado,{productIds:["5","5"]})).status,"PENDIENTE");
+  assert.deepEqual(s.calls,{search:0,route:0,credits:0});
 });

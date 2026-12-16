@@ -4,13 +4,14 @@ const html=fs.readFileSync('index.html','utf8');
 const source=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n');
 function extract(start,end){const a=source.indexOf(start);assert(a>=0,start);const b=source.indexOf(end,a+start.length);assert(b>a,end);return source.slice(a,b);}
 const code=[
- extract('async function edOfficialOrderPreview(selectedId=null){','function edConfirmSimulatedCheckout(){'),
+ extract('async function edOfficialOrderPreview(','async function edConfirmSimulatedCheckout('),
+ extract('function edHavanaStreet(','function edNeighborhoodInput('),
  extract('async function edOfficialRecipientSave(){','function edValidCustomerName('),
  extract('async function edRestoreCustomerSession(){','async function edCustomerLogout(){')
 ].join('\n');
 const elements={};const el=id=>elements[id]||(elements[id]={value:'',textContent:'',disabled:false});
 let rendered='',requests=[],stock={removed:0,adjusted:0};
-const recipient={id:7,nombre:'Entrega Uno',telefono:'+5350000001',provincia:'La Habana',municipio:'Playa',barrio:'Vedado',direccion:'Calle Uno 100',referencias:''};
+const recipient={id:7,nombre:'Entrega Uno',telefono:'+5350000001',provincia:'La Habana',municipio:'Playa',barrio:'Miramar',direccion:'Calle Uno 100',referencias:''};
 const ctx={
  ED_CUSTOMER_STAGING_MODE:false,
  ED_CUSTOMER_MAIN_ROUTING_ENABLED:true,
@@ -25,7 +26,7 @@ const ctx={
  edOfficialRecipientCheckout:id=>{ctx.selected=id;el('edDeliveryStatus').textContent='';},
  localStorage:{getItem:()=>JSON.stringify({token:'x',expires_at:Date.now()+100000}),setItem:()=>{}},
  ED_CUSTOMER_SESSION_KEY:'test',Date,edClearCustomerSession:()=>{ctx.cleared=true;},
- edCustomerProfileRestore:null
+ edUpdateAccountHead:()=>{},edCustomerProfileRestore:null
 };
 vm.createContext(ctx);vm.runInContext(code,ctx);
 (async()=>{
@@ -47,4 +48,3 @@ ctx.edCustomerSession=null;await ctx.edOfficialOrderPreview();assert.equal(rende
  console.log('PASS: test-only preview, invalid recipient, stale stock, invalid price, login gate, recipient save, session restore, no order writes');
 }
 })().catch(e=>{console.error(e);process.exitCode=1});
-

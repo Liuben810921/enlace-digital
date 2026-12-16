@@ -1627,28 +1627,29 @@ function edDeliveryPreparationConfirm(){
  if(!review)return edOfficialRecipientCheckout();
  const deliveryContext=edCheckoutDeliveryContextRead();
  if(!deliveryContext.ok||!review.deliverySnapshot||JSON.stringify(deliveryContext.snapshot)!==JSON.stringify(review.deliverySnapshot)){alert('El inventario o las asociaciones de almacenes cambiaron desde la vista previa. Revisa nuevamente la compra.');return edOfficialOrderPreview(review.choice)}
- const current=edDeliveryCheckoutPreview(cart.map(line=>({line,product:state.products.find(p=>p.id===line.id)})).filter(x=>x.product));
- const choices=current.preparation?.choices||[];
- if(choices.length!==cart.length)return alert('No se pudo verificar la preparación. Revisa el carrito.');
  const assignments=[];
  if(ED_CUSTOMER_MAIN_ROUTING_ENABLED){
-  const routes=Array.isArray(review.deliveryQuote?.routeOrigins)?review.deliveryQuote.routeOrigins:[];
-  if(!review.deliveryQuote||!routes.length)return alert('Primero calcula la distancia de entrega.');
-  for(let i=0;i<choices.length;i++){
-   const options=choices[i].options.filter(option=>routes.some(route=>route&&String(route.originId)===String(option.id)&&Number.isFinite(Number(route.km))));
-   if(!options.length)return alert('No se pudo comprobar el almacén de salida de un producto. Revisa sus asociaciones.');
-   const routeByOrigin=new Map(routes.map(route=>[String(route.originId),Number(route.km)]));
-   const selected=[...options].sort((a,b)=>routeByOrigin.get(String(b.id))-routeByOrigin.get(String(a.id))||String(a.id).localeCompare(String(b.id)))[0];
-   assignments.push({productId:choices[i].productId,color:choices[i].color,originId:selected.id});
+  // A shopper may have no admin data on this device. Use only the product links
+  // verified with the quote, including for repeated lines with different colors.
+  const routes=review.deliveryQuote?.routeOrigins;
+  if(!Array.isArray(routes)||!routes.length)return alert('Primero calcula la distancia de entrega.');
+  for(const line of cart){
+   const options=routes.filter(r=>r.productIds.includes(String(line.id))&&Number.isFinite(r.km));
+   const selected=options.sort((a,b)=>b.km-a.km||a.originId.localeCompare(b.originId))[0];
+   if(!selected)return alert('No se pudo verificar el almacén de un producto. Vuelve a calcular la entrega.');
+   assignments.push({productId:line.id,color:line.color||'',originId:selected.originId,originName:selected.originName});
   }
  }else{
+  const current=edDeliveryCheckoutPreview(cart.map(line=>({line,product:state.products.find(p=>p.id===line.id)})).filter(x=>x.product));
+  const choices=current.preparation?.choices||[];
+  if(choices.length!==cart.length)return alert('No se pudo verificar la preparación. Revisa el carrito.');
   for(let i=0;i<choices.length;i++){
    const selected=document.getElementById('edPreparationOrigin'+i)?.value;
    if(!selected||!choices[i].options.some(o=>o.id===selected))return alert('Selecciona un almacén activo para cada producto antes de continuar.');
    assignments.push({productId:choices[i].productId,color:choices[i].color,originId:selected});
   }
  }
- review.assignments=assignments; edConfirmSimulatedCheckout();
+ review.assignments=assignments; return edConfirmSimulatedCheckout();
 }
 function edCheckoutDeliveryContextRead(){
  const pending=reason=>({ok:false,reason});
@@ -1733,12 +1734,12 @@ function edDeliveryCheckoutPreview(lines){
 function edStagingDeliveryQuote(products,routes,tariff){
  const pending=reason=>({status:'PENDIENTE',reason});
  if(!Array.isArray(products)||!products.length||!Array.isArray(routes)||!routes.length)return pending('Faltan productos o rutas para calcular el costo de mensajería.');
- if(routes.some(r=>!Number.isFinite(Number(r.km))||Number(r.km)<0))return pending('La ruta contiene una distancia inválida.');
+ if(routes.some(r=>!Number.isFinite(r?.km)||r.km<0||r.km>300))return pending('La ruta contiene una distancia inválida.');
  const tariffTypes=[...new Set(products.map(p=>p?.deliveryTariffType==='special'?'special':'normal'))];
  if(tariffTypes.length!==1)return pending('El carrito mezcla productos de tarifa regular y especial; el costo para el mensajero queda pendiente hasta definir esa combinación.');
  const tariffType=tariffTypes[0],rate=tariffType==='special'?Number(tariff?.specialCupPerKm):Number(tariff?.normalCupPerKm??200);
  if(!Number.isFinite(rate)||rate<=0)return pending(tariffType==='special'?'Falta configurar la tarifa especial de mensajería.':'La tarifa regular configurada no es válida.');
- const billableKm=Math.max(3,...routes.map(r=>Number(r.billableKm??Math.round(Number(r.km)))));
+ const billableKm=Math.max(3,...routes.map(r=>Math.round(r.km)));
  const messengerCostCUP=Math.max(600,Math.round(billableKm*rate));
  const allFree=products.every(p=>p.freeShipping===true);
  const customerShippingCUP=allFree?0:messengerCostCUP;
@@ -1772,13 +1773,15 @@ async function edMainRouteCheckoutCalculate(){
   const approximate=result.status==='RUTAS_VIALES_APROXIMADAS';
   const routes=Array.isArray(result.routes)?result.routes:[];
   if(!routes.length||routes.some(r=>!Number.isFinite(Number(r.km))))return pending('La ruta no devolvió distancias válidas para calcular el estimado.');
+  if(routes.some(r=>!r.originId||!Array.isArray(r.productIds)||!r.productIds.length||r.productIds.some(id=>!productIds.includes(id)))||
+     productIds.some(id=>!routes.some(r=>r.productIds.includes(id))))return pending('Falta verificar el almacén de uno de los productos. Vuelve a calcular la entrega.');
   const selectedProducts=cart.map(line=>state.products.find(p=>String(p.id)===String(line.id))).filter(Boolean);
   if(selectedProducts.length!==cart.length)return pending('No se pudieron comprobar las tarifas de todos los productos.');
   const quoteData=edStagingDeliveryQuote(selectedProducts,routes,state.deliveryTariff||{normalCupPerKm:200,specialCupPerKm:null});
   if(quoteData.status!=='CALCULATED')return pending('Ruta guardada, pero '+quoteData.reason);
   const moneyCUP=value=>Number(value).toLocaleString('es-ES');
   const approximateKm=Math.round(Math.max(...routes.map(r=>Number(r.km))));
-  review.deliveryQuote={...quoteData,approximateKm,routeOrigins:routes.map(route=>({originId:String(route.originId),km:Number(route.km),billableKm:Number(route.billableKm??Math.max(3,Math.round(Number(route.km))))})),destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
+  review.deliveryQuote={...quoteData,approximateKm,routeOrigins:routes.map(route=>({originId:String(route.originId),originName:String(route.originName||route.originId),productIds:[...route.productIds],km:Number(route.km),billableKm:Number(route.billableKm??Math.max(3,Math.round(Number(route.km))))})),destinationAddress:recipient.direccion,calculatedAt:new Date().toISOString(),approximate};
   if(output){
    const distanceLine=document.createElement('span');
    distanceLine.textContent='Distancia aproximada: '+approximateKm+' km';
@@ -1836,14 +1839,14 @@ async function edOfficialOrderPreview(selectedId=null,manualCoordinates=null){
  const deliveryPreview=edDeliveryCheckoutPreview(lines);
  const reviewFingerprint=JSON.stringify({cart:cart.map(c=>({id:c.id,qty:c.qty,color:c.color||''})),products:lines.map(x=>({id:x.product.id,price:x.product.price,qty:x.product.qty,colors:x.product.colors||[],origen_producto:x.product.origen_producto,disponible:x.product.disponible,archivado:x.product.archivado})),recipient,choice,profile:edCustomerProfile});
  edSimulatedCheckoutReview={fingerprint:reviewFingerprint,choice,manualCoordinates,deliverySnapshot:deliveryPreview.snapshot||null};
- modal('<h2>Finalizar compra</h2><p class="alert">MODO PRUEBA: el pedido se guardará solo en este navegador. No se envía un pedido real, no se cobra y no se descuenta inventario.</p>'+
+ modal('<h2>Finalizar compra</h2><p class="alert">MODO PRUEBA: no se registran ni envían pedidos reales. No se cobra ni se descuenta inventario.</p>'+
  '<p><strong>Cliente:</strong> '+esc(edCustomerProfile.nombre)+'</p><p><strong>Destinatario:</strong> '+esc(recipient.nombre)+' · '+esc(recipient.telefono)+'</p>'+
  '<p><strong>Entrega:</strong> '+esc([recipient.provincia,recipient.municipio,recipient.barrio,recipient.direccion].filter(Boolean).join(', '))+'</p>'+
  lines.map(x=>'<div class="row"><span>'+esc(x.product.name)+(x.line.color?' · '+esc(x.line.color):'')+' × '+x.line.qty+'</span><strong>'+money(Number(x.product.price)*x.line.qty)+' USD</strong></div>').join('')+
  '<p><strong>Importe total: '+money(total)+' USD</strong></p>'+
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<section class="panel"><strong>Almacén de salida</strong><p class="note">Se determina automáticamente según la asociación del producto en la base principal. Esta prueba no reserva ni descuenta inventario.</p></section>':'<section class="panel"><strong>Preparación multiproducto por almacén</strong><p class="note">Selecciona un almacén responsable para cada línea. La selección es solo para esta prueba: no reserva ni descuenta inventario.</p>'+(deliveryPreview.preparation?.choices||[]).map((item,i)=>'<div class="field"><label for="edPreparationOrigin'+i+'">'+esc(item.name)+(item.color?' · '+esc(item.color):'')+' × '+item.qty+'</label><select id="edPreparationOrigin'+i+'"><option value="">Seleccionar almacén</option>'+item.options.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.name)+' · '+esc(o.supplier)+'</option>').join('')+'</select>'+(item.options.length?'':'<p class="alert">PENDIENTE: sin almacén activo asociado.</p>')+'</div>').join('')+'</section>')+
  '<section class="panel"><strong>Vista previa de mensajería</strong><p class="note">'+(ED_CUSTOMER_MAIN_ROUTING_ENABLED?'Prueba de distancia vial real en la versión principal. No se crea un pedido ni se cobra.':'Sin rutas viales verificadas ni precio de mensajería. No es una cotización.')+'</p>'+(!ED_CUSTOMER_STAGING_MODE&&!deliveryPreview.snapshot?'<p class="alert">'+esc(deliveryPreview.reason||'Inventario y asociaciones sin sincronizar.')+'</p>':'')+(!ED_CUSTOMER_MAIN_ROUTING_ENABLED?deliveryPreview.rows.map(r=>'<p>'+esc(r.name)+' · '+esc((r.origins||[]).join(', ')||'Sin punto de salida')+' · '+esc(r.reason)+'</p>').join(''):'')+(ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<button type="button" id="edMainRouteButton" class="primary" style="width:100%;margin-top:10px" onclick="edMainRouteCheckoutCalculate()">Calcular distancia de entrega</button><p id="edMainRouteResult" class="note" role="status" aria-live="polite">El almacén asociado al producto se determina automáticamente desde la base principal.</p>':'')+'</section>'+
- '<p class="note">La confirmación guarda un pedido de prueba solo en este navegador; no se envía un pedido real, no se cobra y no se descuenta inventario.</p>'+
+ '<p class="note">Al confirmar, el pedido de prueba se guardará en tu cuenta y estará visible en Administración.</p>'+
  '<button class="primary" style="width:100%;margin:10px 0" onclick="edDeliveryPreparationConfirm()"'+(deliveryPreview.snapshot?'':' disabled aria-disabled="true"')+'>Confirmar pedido de prueba</button><button class="secondary" style="width:100%" onclick="edOfficialRecipientCheckout()">Cambiar quién recibe o dirección</button>');
 }
 let edSimulatedCheckoutReview=null;
@@ -1863,8 +1866,8 @@ async function edConfirmSimulatedCheckout(){
  if(!review||!recipient||review.fingerprint!==fingerprint)return modal('<h2>Revisión necesaria</h2><p class="alert">El carrito, el inventario o el destinatario cambió desde la vista previa. Revisa nuevamente la compra antes de confirmar.</p><button class="secondary" style="width:100%" onclick="edOfficialRecipientCheckout()">Volver a revisar</button>');
  if(!edCustomerSession?.token||!profile?.numero)return modal('<h2>Inicia sesión para guardar</h2><p class="alert">El pedido se guardará asociado a tu cuenta y quedará visible en Administración desde otros dispositivos.</p><button class="primary" style="width:100%" onclick="edOfficialCustomerLogin()">Iniciar sesión</button>');
  const quote=review.deliveryQuote&&Number.isSafeInteger(review.deliveryQuote.approximateKm)&&review.deliveryQuote.approximateKm>=0&&Number.isFinite(Number(review.deliveryQuote.messengerCostCUP))&&Number.isFinite(Number(review.deliveryQuote.customerShippingCUP))?review.deliveryQuote:null;
- const origins=edDeliveryOriginsRead();
- const items=lines.map((entry,index)=>{const assignment=review.assignments.find(item=>String(item.productId)===String(entry.line.id)&&(item.color||'')===(entry.line.color||''))||review.assignments[index];const origin=origins.find(item=>String(item.id)===String(assignment?.originId));return {name:String(entry.product.name||entry.product.id),qty:entry.line.qty,color:entry.line.color||'',price:Number(entry.product.price),originId:assignment?.originId||null,originName:origin?.name||assignment?.originId||'Pendiente'}});
+ const origins=ED_CUSTOMER_MAIN_ROUTING_ENABLED?[]:edDeliveryOriginsRead();
+ const items=lines.map((entry,index)=>{const assignment=review.assignments.find(item=>String(item.productId)===String(entry.line.id)&&(item.color||'')===(entry.line.color||''))||review.assignments[index];const origin=origins.find(item=>String(item.id)===String(assignment?.originId));return {name:String(entry.product.name||entry.product.id),qty:entry.line.qty,color:entry.line.color||'',price:Number(entry.product.price),originId:assignment?.originId||null,originName:assignment?.originName||origin?.name||assignment?.originId||'Pendiente'}});
  const total=items.reduce((sum,item)=>sum+item.price*item.qty,0);
  const order={id:'',clientId:String(profile.numero),createdAt:new Date().toISOString(),status:'Pendiente',paymentStatus:'Pendiente',deliveryPaid:false,buyer:String(profile.nombre||recipient.nombre||'Cliente de prueba'),contact:String(profile.telefono||''),recipient:String(recipient.nombre||''),deliveryPhone:String(recipient.telefono||''),province:String(recipient.provincia||''),m:String(recipient.municipio||''),b:String(recipient.barrio||''),address:String(recipient.direccion||''),references:String(recipient.referencias||''),items,total,pay:'usd',rate:Number(state.exchangeRate)||0,fee:quote?Number(quote.customerShippingCUP):null,actualShippingFee:quote?Number(quote.messengerCostCUP):null,shippingFree:quote?.shippingFree===true,deliveryDistanceKm:quote?.approximateKm??null,deliveryOrigin:[...new Set(items.map(item=>item.originName))].join(', '),deliveryTariffType:quote?.tariffType||null,history:[{at:new Date().toISOString(),event:'Pedido de prueba guardado centralmente'}]};
  try{

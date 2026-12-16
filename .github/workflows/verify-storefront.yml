@@ -6,6 +6,9 @@ on:
       - index.html
       - .github/workflows/verify-storefront.yml
       - tests/customer-order-flow.cjs
+      - tests/havana-checkout.test.cjs
+      - supabase/functions/ed-geoapify-routing/**
+      - experiments/havana-delivery-quote/main-route-client.js
       - docs/ARCHIVO_MAESTRO_CONTINUIDAD.md
       - tests/staging-checkout-context.test.cjs
       - tests/staging-checkout-integration.test.cjs
@@ -54,7 +57,10 @@ jobs:
           assert(html.includes('async function edOfficialRecipientCheckout(selectedId=null)'),'Missing async recipient selection');
           assert(html.includes("edCustomerRequest('profile',{token:await edCustomerToken()})"),'Recipient profile refresh missing');
           assert(html.includes('SIMULACIÓN LOCAL: no se realizan cobros'),'Demo checkout isolation lost');
-          const preview=html.split('async function edOfficialOrderPreview(selectedId=null){')[1].split('function edConfirmSimulatedCheckout(){')[0];
+          const start=html.indexOf('async function edOfficialOrderPreview(');
+          const end=html.indexOf('async function edConfirmSimulatedCheckout(',start+1);
+          assert(start>=0&&end>start,'Checkout preview or confirmation missing');
+          const preview=html.slice(start,end);
           assert(preview.includes('MODO PRUEBA: no se registran ni envían pedidos reales'),'Official order preview must clearly prohibit real submission');
           assert(preview.includes('edCustomerProfile.nombre')&&preview.includes('recipient.direccion')&&preview.includes('x.product.price'),'Order preview must include buyer, address, and priced items');
           assert(preview.includes('validateCart()')&&preview.includes('availability.removed||availability.adjusted'),'Preview must reject stale stock');
@@ -69,8 +75,22 @@ jobs:
           NODE
       - name: Execute mocked customer order flow tests
         run: node tests/customer-order-flow.cjs
+      - name: Verify Havana delivery map, cache, rates and warehouse selection offline
+        run: node --test tests/havana-checkout.test.cjs supabase/functions/ed-geoapify-routing/*.test.mjs
       - name: Verify staging checkout data provenance
         run: node --test tests/staging-checkout-context.test.cjs tests/staging-checkout-integration.test.cjs tests/staging-supplier-onboarding.test.cjs
+      - name: Check routing service availability without creating a quote
+        shell: bash
+        run: |
+          set -euo pipefail
+          route_url="https://ubrvuplslconfxwpfzxj.supabase.co/functions/v1/ed-geoapify-routing"
+          origin="https://liuben810921.github.io"
+          status=$(curl --max-time 20 --silent --show-error -X OPTIONS -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -D /tmp/ed-routing-headers -o /dev/null -w '%{http_code}' "$route_url")
+          test "$status" = "204"
+          grep -Fiq "access-control-allow-origin: $origin" /tmp/ed-routing-headers
+          status=$(curl --max-time 20 --silent --show-error -H "Origin: $origin" -H 'Content-Type: application/json' --data '{}' -o /tmp/ed-no-session.json -w '%{http_code}' "$route_url")
+          test "$status" = "401"
+          grep -q CUSTOMER_SESSION_REQUIRED /tmp/ed-no-session.json
       - name: Verify deployed customer endpoint rejects invalid sessions
         shell: bash
         run: |
