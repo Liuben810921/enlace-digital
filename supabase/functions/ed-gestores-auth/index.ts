@@ -1,0 +1,129 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.10";
+
+const url = Deno.env.get("SUPABASE_URL") || "";
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+const allowedOrigins = new Set(["https://liuben810921.github.io"]);
+const responseHeaders = (origin: string | null) => ({
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store",
+  "Pragma": "no-cache",
+  "Access-Control-Allow-Origin": allowedOrigins.has(origin || "") ? origin! : "https://liuben810921.github.io",
+  "Access-Control-Allow-Headers": "content-type,apikey,authorization",
+  "Access-Control-Allow-Methods": "POST,OPTIONS",
+  "Vary": "Origin"
+});
+const reply = (req: Request, status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: responseHeaders(req.headers.get("origin")) });
+
+async function sha(value: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes)).map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function validUser(value: string) { return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value); }
+function validPhone(value: string) { return /^\+?[0-9][0-9 ()-]{5,21}$/.test(value); }
+async function readAdmin(req: Request) {
+  const auth = req.headers.get("authorization") || "";
+  const token = auth.replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) return null;
+  const { data: row, error: rowError } = await db.from("departamentos_admins")
+    .select("role,enabled").eq("user_id", data.user.id).maybeSingle();
+  if (rowError || !row?.enabled || !["principal", "admin"].includes(row.role)) return null;
+  return data.user;
+}
+async function rateLimit(key: string, max: number, seconds: number) {
+  const { data, error } = await db.rpc("ed_cliente_limite_privado", {
+    p_clave: key, p_max: max, p_ventana_seg: seconds
+  });
+  return !error && data === true;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: responseHeaders(req.headers.get("origin")) });
+  if (req.method !== "POST") return reply(req, 405, { error: "Método no permitido." });
+  const length = Number(req.headers.get("content-length") || "0");
+  if (length > 4096) return reply(req, 413, { error: "Solicitud demasiado grande." });
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return reply(req, 400, { error: "Solicitud no válida." }); }
+  const action = String(body.action || "");
+
+  if (action === "login") {
+    const username = String(body.username || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    if (!validUser(username) || !password || password.length > 128) return reply(req, 400, { error: "Usuario o contraseña no válidos." });
+    const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 80);
+    if (!(await rateLimit("gestor-ip:" + await sha(ip), 20, 900)) ||
+        !(await rateLimit("gestor-user:" + await sha(username), 10, 900))) {
+      return reply(req, 429, { error: "Demasiados intentos. Espera unos minutos e inténtalo de nuevo." });
+    }
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = Array.from(tokenBytes).map(x => x.toString(16).padStart(2, "0")).join("");
+    const { data, error } = await db.rpc("ed_gestor_login_privado", {
+      p_usuario: username, p_password: password, p_token_hash: await sha(token)
+    });
+    if (error) {
+      console.error("Manager login failed", error.code);
+      return reply(req, 500, { error: "No se pudo iniciar la sesión." });
+    }
+    if (!data) return reply(req, 401, { error: "Usuario o contraseña incorrectos, o acceso temporalmente bloqueado." });
+    return reply(req, 200, { gestor: data, token, expires_in: 2592000 });
+  }
+
+  const token = String(body.token || "");
+  if (action === "profile" || action === "logout" || action === "change-password") {
+    if (!/^[0-9a-f]{64}$/.test(token)) return reply(req, 401, { error: "Sesión no válida." });
+    const tokenHash = await sha(token);
+    if (action === "profile" || action === "logout") {
+      const { data, error } = await db.rpc("ed_gestor_sesion_privada", {
+        p_token_hash: tokenHash, p_revocar: action === "logout"
+      });
+      if (error) return reply(req, 500, { error: "No se pudo verificar la sesión." });
+      if (!data) return reply(req, 401, { error: "La sesión caducó o el acceso está suspendido." });
+      return reply(req, 200, action === "logout" ? { closed: true } : { gestor: data });
+    }
+    const password = String(body.password || "");
+    if (password.length < 10 || password.length > 128) return reply(req, 400, { error: "La contraseña nueva debe tener al menos 10 caracteres." });
+    const { data, error } = await db.rpc("ed_gestor_cambiar_clave_privado", {
+      p_token_hash: tokenHash, p_password: password
+    });
+    if (error) return reply(req, 500, { error: "No se pudo actualizar la contraseña." });
+    if (data !== true) return reply(req, 401, { error: "La sesión caducó o el acceso está suspendido." });
+    return reply(req, 200, { changed: true });
+  }
+
+  if (action === "admin-list" || action === "admin-create") {
+    const admin = await readAdmin(req);
+    if (!admin) return reply(req, 403, { error: "Se requiere una cuenta administrativa autorizada." });
+    if (action === "admin-list") {
+      const { data, error } = await db.from("ed_gestores")
+        .select("numero,usuario,nombre,telefono,activo,creado_en,fecha_inicio")
+        .order("numero", { ascending: true });
+      if (error) return reply(req, 500, { error: "No se pudieron cargar los gestores." });
+      return reply(req, 200, { gestores: data || [] });
+    }
+    const nombre = String(body.nombre || "").trim();
+    const telefono = String(body.telefono || "").trim();
+    const username = String(body.username || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    if (nombre.length < 2 || nombre.length > 150 || !validPhone(telefono) ||
+        !validUser(username) || password.length < 10 || password.length > 128) {
+      return reply(req, 400, { error: "Revisa el nombre, teléfono, usuario y clave temporal (mínimo 10 caracteres)." });
+    }
+    const { data, error } = await db.rpc("ed_gestor_crear_privado", {
+      p_admin_id: admin.id, p_nombre: nombre, p_telefono: telefono,
+      p_usuario: username, p_password: password
+    });
+    if (error) {
+      if (error.code === "23505") return reply(req, 409, { error: "Ese nombre de usuario ya está registrado." });
+      console.error("Manager create failed", error.code);
+      return reply(req, 400, { error: "No se pudo crear el gestor. Comprueba los datos y el acceso administrativo." });
+    }
+    await db.from("departamentos_audit").insert({
+      actor: admin.id, action: "gestor_creado:" + String(data.numero)
+    }).then(() => undefined).catch(() => undefined);
+    return reply(req, 201, { gestor: data });
+  }
+  return reply(req, 400, { error: "Operación no disponible." });
+});
