@@ -21,7 +21,7 @@ async function sha(value: string) {
   return Array.from(new Uint8Array(bytes)).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 function validUser(value: string) { return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value); }
-function validPhone(value: string) { return /^\+?[0-9][0-9 ()-]{5,21}$/.test(value); }
+function validPhone(value: string) { return /^\+?[0-9][0-9 ()-]{6,22}$/.test(value); }
 async function readAdmin(req: Request) {
   const auth = req.headers.get("authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "");
