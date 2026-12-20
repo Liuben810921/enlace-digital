@@ -49,26 +49,46 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); } catch { return reply(req, 400, { error: "Solicitud no válida." }); }
   const action = String(body.action || "");
 
-  if (action === "login") {
-    const username = String(body.username || "").trim().toLowerCase();
+  if (action === "login" || action === "activate") {
+    const phone = String(body.phone || "").trim();
     const password = String(body.password || "");
-    if (!validUser(username) || !password || password.length > 128) return reply(req, 400, { error: "Usuario o contraseña no válidos." });
     const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 80);
+    if (!validPhone(phone) || password.length < 10 || password.length > 128) return reply(req, 400, { error: "Revisa el teléfono y la contraseña (mínimo 10 caracteres)." });
     if (!(await rateLimit("gestor-ip:" + await sha(ip), 20, 900)) ||
-        !(await rateLimit("gestor-user:" + await sha(username), 10, 900))) {
+        !(await rateLimit("gestor-phone:" + await sha(phone.replace(/\\D/g, "")), 10, 900))) {
       return reply(req, 429, { error: "Demasiados intentos. Espera unos minutos e inténtalo de nuevo." });
     }
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const token = Array.from(tokenBytes).map(x => x.toString(16).padStart(2, "0")).join("");
-    const { data, error } = await db.rpc("ed_gestor_login_privado", {
-      p_usuario: username, p_password: password, p_token_hash: await sha(token)
+    if (action === "login") {
+      const { data, error } = await db.rpc("ed_gestor_login_privado", {
+        p_usuario: phone, p_password: password, p_token_hash: await sha(token)
+      });
+      if (error) {
+        console.error("Manager login failed", error.code);
+        return reply(req, 500, { error: "No se pudo iniciar la sesión." });
+      }
+      if (!data) return reply(req, 401, { error: "Teléfono o contraseña incorrectos, o acceso temporalmente bloqueado." });
+      return reply(req, 200, { gestor: data, token, expires_in: 2592000 });
+    }
+    const name = String(body.nombre || "").trim();
+    const activationCode = String(body.activation_code || "").trim().toLowerCase();
+    if (name.length < 2 || name.length > 150 || !/^[0-9a-f]{32}$/.test(activationCode)) {
+      return reply(req, 400, { error: "Revisa el nombre y el código de activación." });
+    }
+    if (!(await rateLimit("gestor-activation-code:" + await sha(activationCode), 5, 1800))) {
+      return reply(req, 429, { error: "Demasiados intentos para este código. Inténtalo más tarde." });
+    }
+    const { data, error } = await db.rpc("ed_gestor_activar_privado", {
+      p_nombre: name, p_telefono: phone, p_codigo_hash: await sha(activationCode),
+      p_password: password, p_token_hash: await sha(token)
     });
     if (error) {
-      console.error("Manager login failed", error.code);
-      return reply(req, 500, { error: "No se pudo iniciar la sesión." });
+      console.error("Manager activation failed", error.code);
+      return reply(req, 500, { error: "No se pudo activar la cuenta." });
     }
-    if (!data) return reply(req, 401, { error: "Usuario o contraseña incorrectos, o acceso temporalmente bloqueado." });
-    return reply(req, 200, { gestor: data, token, expires_in: 2592000 });
+    if (!data) return reply(req, 401, { error: "Datos o código de activación no válidos, vencidos o ya utilizados." });
+    return reply(req, 201, { gestor: data, token, expires_in: 2592000 });
   }
 
   const token = String(body.token || "");
@@ -98,32 +118,31 @@ Deno.serve(async (req: Request) => {
     if (!admin) return reply(req, 403, { error: "Se requiere una cuenta administrativa autorizada." });
     if (action === "admin-list") {
       const { data, error } = await db.from("ed_gestores")
-        .select("numero,usuario,nombre,telefono,activo,creado_en,fecha_inicio")
+        .select("numero,nombre,telefono,activo,activado,creado_en,fecha_inicio")
         .order("numero", { ascending: true });
       if (error) return reply(req, 500, { error: "No se pudieron cargar los gestores." });
       return reply(req, 200, { gestores: data || [] });
     }
     const nombre = String(body.nombre || "").trim();
     const telefono = String(body.telefono || "").trim();
-    const username = String(body.username || "").trim().toLowerCase();
-    const password = String(body.password || "");
-    if (nombre.length < 2 || nombre.length > 150 || !validPhone(telefono) ||
-        !validUser(username) || password.length < 10 || password.length > 128) {
-      return reply(req, 400, { error: "Revisa el nombre, teléfono, usuario y clave temporal (mínimo 10 caracteres)." });
+    if (nombre.length < 2 || nombre.length > 150 || !validPhone(telefono)) {
+      return reply(req, 400, { error: "Revisa el nombre y el teléfono del gestor." });
     }
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const activationCode = Array.from(bytes).map(x => x.toString(16).padStart(2, "0")).join("");
     const { data, error } = await db.rpc("ed_gestor_crear_privado", {
       p_admin_id: admin.id, p_nombre: nombre, p_telefono: telefono,
-      p_usuario: username, p_password: password
+      p_codigo_hash: await sha(activationCode)
     });
     if (error) {
-      if (error.code === "23505") return reply(req, 409, { error: "Ese nombre de usuario ya está registrado." });
+      if (error.code === "23505") return reply(req, 409, { error: "Ya existe un gestor con esos datos de activación." });
       console.error("Manager create failed", error.code);
-      return reply(req, 400, { error: "No se pudo crear el gestor. Comprueba los datos y el acceso administrativo." });
+      return reply(req, 400, { error: "No se pudo aprobar el gestor. Comprueba los datos y el acceso administrativo." });
     }
     await db.from("departamentos_audit").insert({
-      actor: admin.id, action: "gestor_creado:" + String(data.numero)
+      actor: admin.id, action: "gestor_aprobado:" + String(data.numero)
     }).then(() => undefined).catch(() => undefined);
-    return reply(req, 201, { gestor: data });
+    return reply(req, 201, { gestor: data, activation_code: activationCode });
   }
   return reply(req, 400, { error: "Operación no disponible." });
 });
