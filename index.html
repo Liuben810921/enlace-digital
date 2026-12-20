@@ -1170,7 +1170,8 @@ async function edCustomerLogout(){
  if(token)try{await edCustomerRequest('logout',{token})}catch(e){}
  closeModal();
 }
-function edOpenManagerAccess(){modal('<h2>Acceso de gestor</h2><p class="note">La interfaz para gestores está en preparación. El acceso se habilitará cuando estén listos los permisos y el flujo de ventas.</p>')}\nfunction edOpenAccountMenu(){
+function edOpenManagerAccess(){modal('<h2>Acceso de gestor</h2><p class="note">La interfaz para gestores está en preparación. El acceso se habilitará cuando estén listos los permisos y el flujo de ventas.</p>')}
+function edOpenAccountMenu(){
  if(edCustomerSession?.token&&edCustomerSession.expires_at>Date.now())return edOpenCustomerAccount();
  const active=!!(edCustomerSession?.token&&edCustomerSession.expires_at>Date.now());
  modal('<h2>Mi cuenta</h2><p class="note">Selecciona el tipo de acceso.</p>'+
