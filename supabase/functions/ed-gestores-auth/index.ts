@@ -35,9 +35,12 @@ async function readAdmin(req: Request) {
   if (!token) return null;
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) return null;
-  const { data: row, error: rowError } = await db.from("departamentos_admins")
-    .select("role,enabled").eq("user_id", data.user.id).maybeSingle();
-  if (rowError || !row?.enabled || !["principal", "admin"].includes(row.role)) return null;
+  const { data: allowed, error: permissionError } = await db.rpc("ed_gestor_es_admin_privado", { p_admin_id: data.user.id });
+  if (permissionError) {
+    console.error("Manager administrator authorization failed", permissionError.code);
+    throw new Error("No se pudo comprobar la autorización administrativa.");
+  }
+  if (allowed !== true) return null;
   return data.user;
 }
 async function rateLimit(key: string, max: number, seconds: number) {
@@ -121,7 +124,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (action === "admin-list" || action === "admin-create") {
-    const admin = await readAdmin(req);
+    let admin;
+    try { admin = await readAdmin(req); }
+    catch { return reply(req, 503, { error: "No se pudo comprobar la autorización administrativa. Inténtalo nuevamente." }); }
     if (!admin) return reply(req, 403, { error: "Se requiere una cuenta administrativa autorizada." });
     if (action === "admin-list") {
       const { data, error } = await db.from("ed_gestores")
@@ -146,9 +151,6 @@ Deno.serve(async (req: Request) => {
       console.error("Manager create failed", error.code);
       return reply(req, 400, { error: "No se pudo aprobar el gestor. Comprueba los datos y el acceso administrativo." });
     }
-    await db.from("departamentos_audit").insert({
-      actor: admin.id, action: "gestor_aprobado:" + String(data.numero)
-    }).then(() => undefined).catch(() => undefined);
     return reply(req, 201, { gestor: data, activation_code: activationCode });
   }
   return reply(req, 400, { error: "Operación no disponible." });
