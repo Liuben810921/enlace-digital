@@ -20,8 +20,15 @@ async function sha(value: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes)).map(x => x.toString(16).padStart(2, "0")).join("");
 }
-function validUser(value: string) { return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value); }
-function validPhone(value: string) { return /^\+?[0-9][0-9 ()-]{6,22}$/.test(value); }
+function normalizePhone(raw: unknown) {
+  const v = String(raw || "").trim();
+  if (!/^\+?[\d\s().-]+$/.test(v)) return null;
+  const digits = v.replace(/\D/g, "");
+  if (!v.startsWith("+") && digits.length === 8) return "+53" + digits;
+  if (!v.startsWith("+") && digits.length === 10 && digits.startsWith("53")) return "+" + digits;
+  if (!v.startsWith("+") || !/^[1-9]\d{7,14}$/.test(digits)) return null;
+  return "+" + digits;
+}
 async function readAdmin(req: Request) {
   const auth = req.headers.get("authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "");
@@ -50,12 +57,12 @@ Deno.serve(async (req: Request) => {
   const action = String(body.action || "");
 
   if (action === "login" || action === "activate") {
-    const phone = String(body.phone || "").trim();
+    const phone = normalizePhone(body.phone);
     const password = String(body.password || "");
     const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 80);
-    if (!validPhone(phone) || password.length < 10 || password.length > 128) return reply(req, 400, { error: "Revisa el teléfono y la contraseña (mínimo 10 caracteres)." });
+    if (!phone || password.length < 10 || password.length > 128) return reply(req, 400, { error: "Revisa el teléfono y la contraseña (mínimo 10 caracteres)." });
     if (!(await rateLimit("gestor-ip:" + await sha(ip), 20, 900)) ||
-        !(await rateLimit("gestor-phone:" + await sha(phone.replace(/\\D/g, "")), 10, 900))) {
+        !(await rateLimit("gestor-phone:" + await sha(phone), 10, 900))) {
       return reply(req, 429, { error: "Demasiados intentos. Espera unos minutos e inténtalo de nuevo." });
     }
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
@@ -124,8 +131,8 @@ Deno.serve(async (req: Request) => {
       return reply(req, 200, { gestores: data || [] });
     }
     const nombre = String(body.nombre || "").trim();
-    const telefono = String(body.telefono || "").trim();
-    if (nombre.length < 2 || nombre.length > 150 || !validPhone(telefono)) {
+    const telefono = normalizePhone(body.telefono);
+    if (nombre.length < 2 || nombre.length > 150 || !telefono) {
       return reply(req, 400, { error: "Revisa el nombre y el teléfono del gestor." });
     }
     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -135,7 +142,7 @@ Deno.serve(async (req: Request) => {
       p_codigo_hash: await sha(activationCode)
     });
     if (error) {
-      if (error.code === "23505") return reply(req, 409, { error: "Ya existe un gestor con esos datos de activación." });
+      if (error.code === "23505") return reply(req, 409, { error: "Ya existe un gestor registrado con ese teléfono." });
       console.error("Manager create failed", error.code);
       return reply(req, 400, { error: "No se pudo aprobar el gestor. Comprueba los datos y el acceso administrativo." });
     }
