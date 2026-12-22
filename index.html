@@ -217,6 +217,15 @@
 #products .product .details .product-name,#deptProducts .product .details .product-name{color:#112d3e!important;height:24px!important}
 #products .product .details .price,#deptProducts .product .details .price{color:#075b75!important}
 
+/* Insignia de puesto global de demostración */
+#edManagerAdminList .ed-manager-card summary{position:relative}
+#edManagerAdminList .ed-manager-rank-badge{position:absolute;right:12px;top:12px;width:48px;height:54px;border-radius:13px;background:linear-gradient(150deg,#087b87,#0a5667);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(8,123,135,.2)}
+#edManagerAdminList .ed-manager-rank-badge small{font-size:8px;letter-spacing:.04em;font-weight:800;line-height:1}
+#edManagerAdminList .ed-manager-rank-badge strong{font-size:25px;line-height:1.1}
+#edManagerAdminList .ed-manager-top{padding-right:58px;display:block}
+#edManagerAdminList .ed-manager-status{display:table;margin-top:5px}
+#edManagerAdminList .ed-manager-preview-note{margin:0 0 8px;font-size:12px}
+@media(max-width:560px){#edManagerAdminList .ed-manager-rank-badge{right:9px;top:9px;width:40px;height:48px;border-radius:11px}#edManagerAdminList .ed-manager-rank-badge strong{font-size:22px}#edManagerAdminList .ed-manager-top{padding-right:48px}}
 /* Tarjetas compactas y desplegables de gestores */
 #edManagerAdminList .ed-manager-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;align-items:stretch}
 #edManagerAdminList .ed-manager-card{min-width:0;margin:0;background:#fff;border:1px solid #dbe5ec;border-radius:16px;overflow:hidden;box-shadow:0 3px 12px rgba(16,43,69,.06)}
@@ -1291,7 +1300,8 @@ async function edManagerAdminLoad(){
   const r=await edManagerRequest('admin-list',{},await edToken());
   if(!r.gestores?.length){host.innerHTML='<div class="alert">Todavía no hay gestores registrados. Puedes aprobar aquí al gestor n.º 1.</div>';return}
   const listaVisual=r.gestores.length===1?[...r.gestores,{numero:2,nombre:'Gestor de prueba 2',telefono:'—',activado:false,soloDemo:true}]:r.gestores;
-  host.innerHTML='<div class="ed-manager-cards">'+listaVisual.map(g=>'<details class="ed-manager-card"><summary><div class="ed-manager-top"><span class="ed-manager-number">GESTOR N.º '+esc(String(g.numero).padStart(4,'0'))+'</span><span class="ed-manager-status '+(g.activado?'is-active':'')+'">'+(g.soloDemo?'Solo visual · sin acceso':(g.activado?'Activo':'Pendiente de activación'))+'</span></div><h3>'+esc(g.nombre)+'</h3><div class="ed-manager-phone">Teléfono: '+esc(g.telefono)+'</div><div class="ed-manager-quick"><div><span>Venta mensual</span><strong>—</strong></div><div><span>Promedio mensual</span><strong>—</strong></div></div><span class="ed-manager-open">Ver estadísticas <span aria-hidden="true">⌄</span></span></summary><div class="ed-manager-expanded"><div class="ed-manager-ranks"><div><span>Ranking global</span><strong>—</strong></div><div><span>Ranking mensual</span><strong>—</strong></div></div><p class="note">Las estadísticas se completarán al vincular los pedidos confirmados con este gestor.</p></div></details>').join('')+'</div>';
+  const listaOrdenada=[...listaVisual].sort((a,b)=>Number(a.numero)-Number(b.numero));
+  host.innerHTML='<p class="note ed-manager-preview-note">Puesto provisional por número de gestor; el ranking global se aplicará al registrar ventas válidas.</p><div class="ed-manager-cards">'+listaOrdenada.map((g,indice)=>'<details class="ed-manager-card"><summary><span class="ed-manager-rank-badge"><small>PUESTO</small><strong>'+String(indice+1)+'</strong></span><div class="ed-manager-top"><span class="ed-manager-number">GESTOR N.º '+esc(String(g.numero).padStart(4,'0'))+'</span><span class="ed-manager-status '+(g.activado?'is-active':'')+'">'+(g.soloDemo?'Solo visual · sin acceso':(g.activado?'Activo':'Pendiente de activación'))+'</span></div><h3>'+esc(g.nombre)+'</h3><div class="ed-manager-phone">Teléfono: '+esc(g.telefono)+'</div><div class="ed-manager-quick"><div><span>Venta mensual</span><strong>—</strong></div><div><span>Promedio mensual</span><strong>—</strong></div></div><span class="ed-manager-open">Ver estadísticas <span aria-hidden="true">⌄</span></span></summary><div class="ed-manager-expanded"><div class="ed-manager-ranks"><div><span>Ranking global</span><strong>—</strong></div><div><span>Ranking mensual</span><strong>—</strong></div></div><p class="note">Las estadísticas se completarán al vincular los pedidos confirmados con este gestor.</p></div></details>').join('')+'</div>';
  }catch(e){host.innerHTML='<div class="alert">No se pudieron cargar los gestores: '+esc(e.message)+'</div>'}
 }
 async function edManagerAdminCreate(){
