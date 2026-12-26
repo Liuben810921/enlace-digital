@@ -6,7 +6,7 @@
  async function calculate({token,destination,productIds,purpose}={}){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/i.test(token))throw Error('Sesión del cliente de prueba inválida.');
   if(!destination||destination.province!=='La Habana'||typeof destination.municipality!=='string'||typeof destination.address!=='string')throw Error('Dirección de prueba incompleta.');
-  if(!Array.isArray(productIds)||!productIds.length||productIds.length>20||productIds.some(id=>typeof id!=='string'||!id.length)||new Set(productIds).size!==productIds.length)throw Error('Productos de prueba inválidos.');
+  if(!(purpose==='manager-quote'&&productIds===undefined)&&(!Array.isArray(productIds)||!productIds.length||productIds.length>20||productIds.some(id=>typeof id!=='string'||!id.length)||new Set(productIds).size!==productIds.length))throw Error('Productos de prueba inválidos.');
   const retry='El mapa no respondió. Pulsa «Calcular distancia de entrega» para volver a intentarlo.';
   const refine='No pudimos ubicar esa dirección en el municipio elegido. Revisa la calle, el número y las entrecalles. El GPS es opcional.';
   let response,body;
@@ -19,6 +19,7 @@
    MANAGER_SESSION_INVALID:'Tu sesión de gestor venció. Vuelve a iniciar sesión.',MANAGER_QUOTE_RATE_LIMIT:'Demasiadas consultas. Espera un minuto antes de volver a calcular.',
    DESTINATION_AMBIGUOUS:refine,DESTINATION_NOT_FOUND:refine,DESTINATION_NOT_CONFIRMED_IN_HAVANA:refine,
    INVALID_DELIVERY_CONTEXT:'Revisa la dirección de entrega y el municipio seleccionado.',
+   MAIN_WAREHOUSE_NOT_VERIFIED:'El almacén principal no tiene una ubicación verificada. Consulta a Administración.',
    PRODUCT_ORIGIN_NOT_VERIFIED:'Falta confirmar el almacén de un producto del carrito. Contacta con la tienda.',
    MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED:'Hoy se alcanzó el límite de consultas al mapa. Contacta con la tienda para confirmar la entrega.',
    ROAD_ROUTE_NOT_AVAILABLE:'No encontramos una ruta por carretera. Revisa la ubicación de entrega.',
