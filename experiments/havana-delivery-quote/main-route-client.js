@@ -3,7 +3,7 @@
  'use strict';
  const endpoint='https://ubrvuplslconfxwpfzxj.supabase.co/functions/v1/ed-geoapify-routing';
  const publishableKey='sb_publishable_HofeIvey6J9qHynCjYNUQw_A6sfXTR5';
- async function calculate({token,destination,productIds}={}){
+ async function calculate({token,destination,productIds,purpose}={}){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/i.test(token))throw Error('Sesión del cliente de prueba inválida.');
   if(!destination||destination.province!=='La Habana'||typeof destination.municipality!=='string'||typeof destination.address!=='string')throw Error('Dirección de prueba incompleta.');
   if(!Array.isArray(productIds)||!productIds.length||productIds.length>20||productIds.some(id=>typeof id!=='string'||!id.length)||new Set(productIds).size!==productIds.length)throw Error('Productos de prueba inválidos.');
@@ -11,11 +11,12 @@
   const refine='No pudimos ubicar esa dirección en el municipio elegido. Revisa la calle, el número y las entrecalles. El GPS es opcional.';
   let response,body;
   try{
-   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds}),cache:'no-store',credentials:'omit'});
+   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds,...(purpose==='manager-quote'?{purpose}: {})}),cache:'no-store',credentials:'omit'});
    body=await response.json();
   }catch{throw Error(retry)}
   const messages={
    CUSTOMER_SESSION_INVALID:'Tu sesión venció. Vuelve a iniciar sesión para calcular la entrega.',
+   MANAGER_SESSION_INVALID:'Tu sesión de gestor venció. Vuelve a iniciar sesión.',MANAGER_QUOTE_RATE_LIMIT:'Demasiadas consultas. Espera un minuto antes de volver a calcular.',
    DESTINATION_AMBIGUOUS:refine,DESTINATION_NOT_FOUND:refine,DESTINATION_NOT_CONFIRMED_IN_HAVANA:refine,
    INVALID_DELIVERY_CONTEXT:'Revisa la dirección de entrega y el municipio seleccionado.',
    PRODUCT_ORIGIN_NOT_VERIFIED:'Falta confirmar el almacén de un producto del carrito. Contacta con la tienda.',
