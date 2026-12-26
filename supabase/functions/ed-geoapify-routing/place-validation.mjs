@@ -99,6 +99,12 @@ export function localDestination(destination) {
   // The local Havana road extract uses the full street name while addresses
   // in this part of Diez de Octubre commonly say simply "Cortina".
   if (municipality === "Diez de Octubre" && key === "cortina") key = "jose antonio cortina";
+  // This short local alley is not separately named in the road extract.
+  // Match only the confirmed Coliseo–Dolores segment as a street-level estimate.
+  if (municipality === "Arroyo Naranjo" && key === "callejon san juan" &&
+      cross.length === 2 && cross.includes("coliseo") && cross.includes("dolores")) {
+    key = "san juan";
+  }
   if (!key || cross.some(x => !x || x === key) || new Set(cross).size !== cross.length) return null;
   const read = k => lookup(area, k, "");
   const addressPoint = house && read(key+"#"+house);
