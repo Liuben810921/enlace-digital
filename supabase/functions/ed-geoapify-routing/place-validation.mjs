@@ -99,12 +99,8 @@ export function localDestination(destination) {
   // The local Havana road extract uses the full street name while addresses
   // in this part of Diez de Octubre commonly say simply "Cortina".
   if (municipality === "Diez de Octubre" && key === "cortina") key = "jose antonio cortina";
-  // Mónaco is a locality within the Sevillano area. Treat it as that mapped
-  // zone when resolving an otherwise ambiguous local intersection.
-  const neighborhood = municipality === "Diez de Octubre" && zoneKey(destination.neighborhood) === "monaco"
-    ? "Sevillano" : destination.neighborhood;
   if (!key || cross.some(x => !x || x === key) || new Set(cross).size !== cross.length) return null;
-  const read = k => lookup(area, k, neighborhood);
+  const read = k => lookup(area, k, "");
   const addressPoint = house && read(key+"#"+house);
   let block;
   if (cross.length) {
