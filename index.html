@@ -1358,7 +1358,7 @@ function edManagerQuoteScreen(){
  '<button type="button" id="edMqCalculate" class="primary" style="width:100%" onclick="edManagerQuoteCalculate()">Calcular mensajería</button>'+
  '<div id="edMqResult" role="status" aria-live="polite" style="margin-top:12px"></div>'+
  '<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>');
- document.getElementById('edMqNeighborhood').addEventListener('input',edManagerQuoteInvalidate);
+ document.getElementById('edMqNeighborhood').addEventListener('change',edManagerQuoteInvalidate);document.getElementById('edMqNeighborhoodCustom').addEventListener('input',edManagerQuoteInvalidate);
  edManagerQuoteWarehousesLoad();
 }
 async function edManagerQuoteWarehousesLoad(){
@@ -1375,7 +1375,7 @@ async function edManagerQuoteWarehousesLoad(){
  }catch(e){if(select.isConnected){select.innerHTML='<option value="">No disponible</option>';document.getElementById('edMqResult').textContent=e.message;}}
 }
 function edManagerQuoteMunicipalityChange(){
- const n=document.getElementById('edMqNeighborhood');if(n)n.value='';
+ const n=document.getElementById('edMqNeighborhood');if(n){n.value='';delete n.dataset.pendingNeighborhood;delete n.dataset.initialNeighborhood}const custom=document.getElementById('edMqNeighborhoodCustom');if(custom){custom.value='';custom.hidden=true}
  edUpdateNeighborhoodSuggestions('edMq');edManagerQuoteInvalidate();
 }
 function edManagerQuoteInvalidate(){
@@ -1385,7 +1385,7 @@ async function edManagerQuoteCalculate(){
  const out=document.getElementById('edMqResult'),button=document.getElementById('edMqCalculate');
  if(!out||!button||button.disabled)return;
  const value=id=>document.getElementById(id)?.value.trim()||'';
- const read=()=>({province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:value('edMqNeighborhood'),address:value('edMqAddress'),references:value('edMqReferences')});
+ const read=()=>({province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:edNeighborhoodValue('edMq'),address:value('edMqAddress'),references:value('edMqReferences')});
  const destination=read(),warehouseNumber=Number(value('edMqWarehouse'));
  if(!Number.isSafeInteger(warehouseNumber)||warehouseNumber<1){out.textContent='Selecciona el almacén de salida.';return}
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now()){out.textContent='Tu sesión de gestor venció. Inicia sesión nuevamente.';return}
@@ -1575,7 +1575,7 @@ async function edSaveHabitualAddress(){
  if(edCustomerProfile?.residencia!=='cuba')return edRenderCustomerRecipients();
  const v=k=>document.getElementById('edHome'+k).value.trim();
  const gpsRaw=document.getElementById('edHomeGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const address={province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),street:edHavanaStreet(v('Province'),v('Street')),...(coordinates?{coordinates}:{})};
+ const address={province:v('Province'),municipality:v('Municipality'),neighborhood:edNeighborhoodValue('edHome'),street:edHavanaStreet(v('Province'),v('Street')),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edHomeStatus'),btn=document.getElementById('edHomeSave');
  if(address.province.length<2||address.municipality.length<2||address.street.length<8){status.textContent='Completa provincia, municipio y dirección.';return}
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
@@ -1675,12 +1675,20 @@ const ED_CUBA_BARRIOS_HABANA={
  "La Lisa": "Abreu Fontán|Altura de la Lisa|Alturas de la Coronela|Alturas de La Lisa|Arimao|Arroyo Arenas|Balcón de La Lisa|Barrio Nuevo|Bello 26|Bello 26 – Cano - Valle Grande|Cano|Coronela|Cruz de Piedra|El Cano|El Francés|El Hueco|El Morado|Elena|Guatao|Juan de Dios Fraga|La Concepción|La Corea|La Coronela|La Línea|Libertad|Lourdes|Novoa|Palenque|Punta Brava|San Agustín|San Rafael|Sans Souci|UCI-Novia del Mediodía|Valle Grande|Versalles|Villapol|XX Aniversario|XX Aniversario del Granma"
 };
 function edUpdateNeighborhoodSuggestions(prefix){
-
- const list=document.getElementById(prefix+'NeighborhoodSuggestions');
+ const select=document.getElementById(prefix+'Neighborhood');
+ if(!select||select.tagName!=='SELECT')return;
  const province=document.getElementById(prefix+'Province')?.value.trim();
  const municipality=province==='La Habana'?document.getElementById(prefix+'Municipality')?.value.trim():'';
- if(!list)return;
- list.innerHTML=(ED_CUBA_BARRIOS_HABANA[municipality]||'').split('|').filter(Boolean).map(name=>'<option value="'+esc(name)+'"></option>').join('');
+ const names=province==='La Habana'?edHavanaNeighborhoods(municipality):[];
+ const pending=select.dataset.pendingNeighborhood||select.dataset.initialNeighborhood||'';
+ const current=select.value&&select.value!=='__other__'?select.value:'';
+ const chosen=current||pending,unique=[...new Set(names)];
+ select.innerHTML='<option value="">Seleccionar barrio / reparto (opcional)</option>'+unique.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('')+'<option value="__other__">Otro / no aparece en la lista</option>';
+ const custom=document.getElementById(prefix+'NeighborhoodCustom');
+ if(chosen&&unique.includes(chosen)){select.value=chosen;if(custom){custom.value='';custom.hidden=true}}
+ else if(chosen){select.value='__other__';if(custom){custom.value=chosen;custom.hidden=false}}
+ else {select.value='';if(custom){custom.value='';custom.hidden=true}}
+ delete select.dataset.pendingNeighborhood;delete select.dataset.initialNeighborhood;
 }
 
 function edHavanaStreet(province,value){
@@ -1693,7 +1701,21 @@ function edHavanaNeighborhoods(municipality){
  return (ED_CUBA_BARRIOS_HABANA[municipality]||'').split('|').filter(Boolean);
 }
 function edNeighborhoodInput(prefix,value=''){
- return '<input id="'+prefix+'Neighborhood" list="'+prefix+'NeighborhoodSuggestions" autocomplete="address-level3" value="'+esc(value)+'"><datalist id="'+prefix+'NeighborhoodSuggestions"></datalist>';
+ return '<select id="'+prefix+'Neighborhood" autocomplete="address-level3" data-initial-neighborhood="'+esc(value||'')+'" onchange="edNeighborhoodModeChange(\''+prefix+'\')"><option value="">Seleccionar barrio / reparto (opcional)</option><option value="__other__">Otro / no aparece en la lista</option></select><input id="'+prefix+'NeighborhoodCustom" type="text" autocomplete="address-level3" maxlength="150" placeholder="Escribe el barrio o reparto" hidden oninput="edNeighborhoodValueChanged(\''+prefix+'\')">';
+}
+function edNeighborhoodModeChange(prefix){
+ const select=document.getElementById(prefix+'Neighborhood'),custom=document.getElementById(prefix+'NeighborhoodCustom');
+ if(custom){custom.hidden=select?.value!=='__other__';if(!custom.hidden)custom.focus()}
+}
+function edNeighborhoodValueChanged(prefix){
+ const custom=document.getElementById(prefix+'NeighborhoodCustom');if(custom)custom.value=custom.value.slice(0,150);
+}
+function edNeighborhoodValue(prefix){
+ const select=document.getElementById(prefix+'Neighborhood');
+ return select?.value==='__other__'?(document.getElementById(prefix+'NeighborhoodCustom')?.value.trim()||''):(select?.value||'');
+}
+function edNeighborhoodSet(prefix,value){
+ const select=document.getElementById(prefix+'Neighborhood');if(select)select.dataset.pendingNeighborhood=String(value||'');
 }
 function edProvinceMunicipalityFields(prefix){
  const options=Object.keys(ED_CUBA_MUNICIPIOS).map(p=>'<option value="'+esc(p)+'"'+(p==='La Habana'?' selected':'')+'>'+esc(p)+'</option>').join('');
@@ -1717,7 +1739,7 @@ function edOfficialRecipientEdit(id){
  (ED_CUSTOMER_MAIN_ROUTING_ENABLED?'<div class="field"><label for="edDeliveryGps">Coordenadas GPS (opcional)</label><input id="edDeliveryGps" autocomplete="off" placeholder="Pega coordenadas o enlace de OsmAnd"><div role="note" style="margin-top:7px;padding:10px 12px;border:1px solid #9dc6da;border-radius:9px;background:#edf7fb;color:#23475c;font-size:14px;line-height:1.45">💡 Si puedes añadirlas, nos ayudarán a ubicar mejor la dirección y calcular una distancia más precisa. Es opcional; puedes continuar solo con tu dirección.</div></div>':'')+
  '<input type="hidden" id="edDeliveryChoice" value="'+Number(recipient.id)+'"><button class="primary" id="edDeliverySave" onclick="edOfficialRecipientSave()">Guardar cambios y revisar compra</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialOtherDelivery()">Volver a destinatarios</button><p id="edDeliveryStatus" class="note" role="status"></p>');
  const values={Name:recipient.nombre,Phone:recipient.telefono,Neighborhood:recipient.barrio,Address:recipient.direccion,References:recipient.referencias};
- for(const [key,value] of Object.entries(values))document.getElementById('edDelivery'+key).value=value||'';
+ for(const [key,value] of Object.entries(values)){if(key==='Neighborhood')edNeighborhoodSet('edDelivery',value);else document.getElementById('edDelivery'+key).value=value||'';}
  const province=document.getElementById('edDeliveryProvince');
  if([...province.options].some(o=>o.value===recipient.provincia))province.value=recipient.provincia;
  edMunicipalitiesChange('edDelivery');
@@ -1747,7 +1769,7 @@ function edOfficialTemporaryAddress(){
 async function edOfficialTemporarySave(){
  const v=k=>document.getElementById('edOccasional'+k)?.value.trim()||'';
  const gpsRaw=v('Gps'),coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const location={name:edCustomerProfile.nombre,phone:String(edCustomerProfile.telefono||'').replace(/^\+53(?=\d{8}$)/,''),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
+ const location={name:edCustomerProfile.nombre,phone:String(edCustomerProfile.telefono||'').replace(/^\+53(?=\d{8}$)/,''),province:v('Province'),municipality:v('Municipality'),neighborhood:edNeighborhoodValue('edOccasional'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edOccasionalStatus'),btn=document.getElementById('edOccasionalSave');
  if(location.province.length<2){status.textContent='Selecciona una provincia.';document.getElementById('edOccasionalProvince')?.focus();return}if(location.municipality.length<2){status.textContent='Selecciona un municipio.';document.getElementById('edOccasionalMunicipality')?.focus();return}
  if(location.address.length<8){status.textContent='Escribe la calle, el número y las entrecalles para localizar la entrega.';document.getElementById('edOccasionalAddress')?.focus();return}
@@ -2185,7 +2207,7 @@ async function edOfficialRecipientSave(){
  const v=k=>document.getElementById('edDelivery'+k).value.trim();
  const choice=document.getElementById('edDeliveryChoice').value;
  const gpsRaw=document.getElementById('edDeliveryGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
- const recipient={name:v('Name'),phone:edCubanPhone(v('Phone')),province:v('Province'),municipality:v('Municipality'),neighborhood:v('Neighborhood'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
+ const recipient={name:v('Name'),phone:edCubanPhone(v('Phone')),province:v('Province'),municipality:v('Municipality'),neighborhood:edNeighborhoodValue('edDelivery'),address:edHavanaStreet(v('Province'),v('Address')),references:v('References'),...(coordinates?{coordinates}:{})};
  const status=document.getElementById('edDeliveryStatus'),btn=document.getElementById('edDeliverySave');
  if(recipient.name.length<2||!recipient.phone||recipient.province.length<2||recipient.municipality.length<2||recipient.address.length<8){status.textContent='Completa nombre, teléfono cubano, provincia, municipio y dirección.';return}
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
@@ -2238,7 +2260,7 @@ async function submitOfficialCustomerSignup(){
  const val=id=>document.getElementById(id).value.trim();
  const name=val('officialName'),phone=edNormalizePhone(val('officialPhone')),email=val('officialEmail'),password=document.getElementById('officialPassword').value,confirm=document.getElementById('officialPasswordConfirm').value;
  const residence=val('officialResidence');
- const address={province:val('officialProvince'),municipality:val('officialMunicipality'),neighborhood:val('officialNeighborhood'),street:edHavanaStreet(val('officialProvince'),val('officialStreet'))};
+ const address={province:val('officialProvince'),municipality:val('officialMunicipality'),neighborhood:edNeighborhoodValue('official'),street:edHavanaStreet(val('officialProvince'),val('officialStreet'))};
  const btn=document.getElementById('officialSignupBtn'),status=document.getElementById('officialSignupStatus');
  const gpsRaw=document.getElementById('officialGps')?.value.trim()||'',coordinates=gpsRaw?edCustomerCoordinates(gpsRaw):null;
  if(gpsRaw&&!coordinates){status.textContent='Revisa las coordenadas o el enlace GPS. Deben señalar La Habana.';return}
