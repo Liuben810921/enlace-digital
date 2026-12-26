@@ -111,6 +111,7 @@ Deno.serve(async (req: Request) => {
   } catch { return reply(400, pending("INVALID_BODY"), cors); }
   let input: any;
   try { input = JSON.parse(raw); } catch { return reply(400, pending("INVALID_JSON"), cors); }
+  const managerQuote = input?.purpose === "manager-quote";
   const destination = input?.destination;
   const assignments = input?.assignments;
   const productIds = input?.productIds;
@@ -140,6 +141,7 @@ Deno.serve(async (req: Request) => {
       (!resolveByProduct && (!Array.isArray(assignments) || assignments.length < 1 || assignments.length > 20))) {
     return reply(400, pending("INVALID_DELIVERY_CONTEXT"), cors);
   }
+  if (managerQuote && !resolveByProduct) return reply(400, pending("PRODUCTS_REQUIRED"), cors);
   const seen = new Set<string>();
   if (!resolveByProduct) {
     for (const item of assignments) {
@@ -150,9 +152,18 @@ Deno.serve(async (req: Request) => {
       seen.add(key);
     }
   }
-  const session = await db.rpc("ed_cliente_sesion_privada", { p_token_hash: await sha256(bearer), p_revocar: false });
-  if (session.error || !session.data?.numero) return reply(401, pending("CUSTOMER_SESSION_INVALID"), cors);
-  const customer = session.data;
+  const tokenHash = await sha256(bearer);
+  let customer: any = null;
+  if (managerQuote) {
+    const session = await db.rpc("ed_gestor_sesion_privada", { p_token_hash: tokenHash, p_revocar: false });
+    if (session.error || !session.data?.numero) return reply(401, pending("MANAGER_SESSION_INVALID"), cors);
+    const limit = await db.rpc("ed_cliente_limite_privado", { p_clave: "gestor-ruta:" + tokenHash, p_max: 30, p_ventana_seg: 60 });
+    if (limit.error || limit.data !== true) return reply(429, pending("MANAGER_QUOTE_RATE_LIMIT"), cors);
+  } else {
+    const session = await db.rpc("ed_cliente_sesion_privada", { p_token_hash: tokenHash, p_revocar: false });
+    if (session.error || !session.data?.numero) return reply(401, pending("CUSTOMER_SESSION_INVALID"), cors);
+    customer = session.data;
+  }
 
   const origins = new Map<string, { id: string; name: string; lat: number; lon: number }>();
   // Rebuild the current product links on every request. Distances can be
@@ -186,8 +197,10 @@ Deno.serve(async (req: Request) => {
   }
   if (origins.size < 1 || origins.size > 10) return reply(400, pending("TOO_MANY_ORIGINS"), cors);
 
-  const savedAddress = await ensureDeliveryAddress(customer, normalizedDestination,
-    hasCoordinates ? { lat: Number(suppliedCoordinates.lat), lon: Number(suppliedCoordinates.lon) } : null, routeAddress);
+  const savedAddress = managerQuote
+    ? { error: false, data: { id: null, latitud: null, longitud: null, geocodificacion_precision: null, geocodificacion_direccion: null } }
+    : await ensureDeliveryAddress(customer, normalizedDestination,
+      hasCoordinates ? { lat: Number(suppliedCoordinates.lat), lon: Number(suppliedCoordinates.lon) } : null, routeAddress);
   if (savedAddress.error || !savedAddress.data) return reply(503, pending("DESTINATION_CACHE_UNAVAILABLE"), cors);
   const deliveryAddress = savedAddress.data;
   const shared = deliveryCache(db, SERVICE_KEY);
@@ -243,7 +256,7 @@ Deno.serve(async (req: Request) => {
   const lat = Number(place.lat), lon = Number(place.lon);
   if (!withinMunicipality(destination.municipality, lat, lon)) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
   const formattedDestination = String(place.formatted ?? routeAddress).slice(0, 500);
-  if (needsSave) {
+  if (needsSave && !managerQuote) {
     const { error } = await db.from("clientes_direcciones_entrega").update({
       latitud: lat, longitud: lon, geocodificacion_precision: routePrecision,
       geocodificacion_direccion: formattedDestination, usado_en: new Date().toISOString()
@@ -251,7 +264,7 @@ Deno.serve(async (req: Request) => {
     if (error) return reply(503, pending("DESTINATION_CACHE_SAVE_FAILED"), cors);
   }
   const [cache, common] = await Promise.all([
-    readRouteCache(deliveryAddress.id, origins, lat, lon),
+    managerQuote ? Promise.resolve({ error: false, routes: new Map<string, any>() }) : readRouteCache(deliveryAddress.id, origins, lat, lon),
     shared.distances(origins, lat, lon, ROUTE_CACHE_VERSION, routePrecision)
   ]);
   if (cache.error) return reply(503, pending("ROUTE_CACHE_READ_FAILED"), cors);
@@ -297,7 +310,7 @@ Deno.serve(async (req: Request) => {
       });
     } catch { return reply(502, pending("ROUTING_UNAVAILABLE"), cors); }
   }
-  const personalWrites = [...reusedRoutes, ...freshRoutes];
+  const personalWrites = managerQuote ? [] : [...reusedRoutes, ...freshRoutes];
   if (personalWrites.length) {
     const cacheRows = personalWrites.map(route => {
       const point = origins.get(route.originId)!;
@@ -323,7 +336,7 @@ Deno.serve(async (req: Request) => {
     common.save(routeByOrigin),
     storeTextPoint ? shared.savePlace(normalizedDestination,lat,lon,routePrecision) : null
   ]);
-  if (personalWrites.length || needsSave) await db.from("clientes_direcciones_entrega").update({
+  if (!managerQuote && (personalWrites.length || needsSave)) await db.from("clientes_direcciones_entrega").update({
     distancia_km: farthest.km, punto_salida_id: farthest.originId,
     ruta_version: ROUTE_CACHE_VERSION, calculado_en: new Date().toISOString()
   }).eq("id", deliveryAddress.id).eq("cliente_numero", customer.numero);
