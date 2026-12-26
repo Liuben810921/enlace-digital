@@ -93,13 +93,13 @@ test("every unambiguous street, block and building key can be entered as text",(
     }
   }
 });
-test("reject other municipalities, non-Havana, ambiguous and disconnected streets",()=>{
+test("reject other municipalities, non-Havana and ambiguous address-only intersections",()=>{
   const point=blockLocation({municipality:"Plaza",address:"23 y L"});
   assert.equal(withinMunicipality("Playa",point.lat,point.lon),false);
   assert.equal(blockLocation({province:"Matanzas",municipality:"Plaza",address:"23 y L"}),null);
   assert.equal(blockLocation({municipality:"Playa",address:"Calle 58B e/ 45 y 77"}),null);
   assert.equal(blockLocation({municipality:"Playa",address:"58b entre 45 y 45"}),null);
-  let ambiguous=0,disambiguated=0;
+  let ambiguous=0;
   for (const [m,data] of Object.entries(havanaMap)) {
     for (const [key,options] of Object.entries(data.points)) {
       if(Array.isArray(options)||key.split("/").length!==2)continue;
@@ -109,11 +109,11 @@ test("reject other municipalities, non-Havana, ambiguous and disconnected street
       assert.equal(blockLocation({municipality:m,address}),null,m+" "+key);
       ambiguous++;
       for(const zone of Object.keys(options)){
-        if(blockLocation({municipality:m,address,neighborhood:zone}))disambiguated++;
+        assert.equal(blockLocation({municipality:m,address,neighborhood:zone}),null,m+" "+key+" "+zone);
       }
     }
   }
-  assert.ok(ambiguous>0 && disambiguated>0);
+  assert.ok(ambiguous>0);
 });
 
 const code = stripTypeScriptTypes(readFileSync(new URL("./index.ts",import.meta.url),"utf8").replace(/^import .*$/gm,""));
@@ -268,23 +268,6 @@ test("customer's own cached route and another customer's shared route work with 
   const first=await s.request(1,vedado);options.allowCredits=false;
   for(const id of [1,2])assert.deepEqual((await s.request(id,vedado)).routes,first.routes);
   assert.deepEqual(s.calls,{search:0,route:1,credits:1});
-});
-test("a barrio selection reuses only an exact legacy building cache",async()=>{
-  const point=blockLocation({municipality:"Diez de Octubre",address:"Acosta y Juan Delgado"});
-  for(const precision of ["address","street"]){
-    let lookupCount=0;
-    const db={from(){
-      const query={select(){return query;},eq(){return query;},async maybeSingle(){
-        lookupCount++;
-        return lookupCount===1?{data:null,error:null}:{data:{lat:point.lat,lon:point.lon,precision_type:precision},error:null};
-      }};
-      return query;
-    }};
-    const cache=deliveryCache(db,"test-secret");
-    const found=await cache.getPlace({municipality:"Diez de Octubre",neighborhood:"Mónaco",address:"Calle Cortina edificio 573 apto 4 entre Ave A y B"});
-    assert.equal(lookupCount,2);
-    assert.equal(found?.precision,precision==="address"?"address":undefined);
-  }
 });
 test("missing session, missing warehouse, outside Havana and duplicate products never reach maps",async()=>{
   const s=shop(),origin="https://liuben810921.github.io";
