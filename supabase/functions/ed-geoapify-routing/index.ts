@@ -112,6 +112,7 @@ Deno.serve(async (req: Request) => {
   let input: any;
   try { input = JSON.parse(raw); } catch { return reply(400, pending("INVALID_JSON"), cors); }
   const managerQuote = input?.purpose === "manager-quote";
+  const managerAddressQuote = managerQuote && input?.productIds === undefined && input?.assignments === undefined;
   const destination = input?.destination;
   const assignments = input?.assignments;
   const productIds = input?.productIds;
@@ -138,12 +139,12 @@ Deno.serve(async (req: Request) => {
       (resolveByProduct && (assignments !== undefined || productIds.length < 1 || productIds.length > 20 ||
         productIds.some((id: unknown) => typeof id !== "string" || id.length < 1 || id.length > 160) ||
         new Set(productIds).size !== productIds.length)) ||
-      (!resolveByProduct && (!Array.isArray(assignments) || assignments.length < 1 || assignments.length > 20))) {
+      (!managerAddressQuote && !resolveByProduct && (!Array.isArray(assignments) || assignments.length < 1 || assignments.length > 20))) {
     return reply(400, pending("INVALID_DELIVERY_CONTEXT"), cors);
   }
-  if (managerQuote && !resolveByProduct) return reply(400, pending("PRODUCTS_REQUIRED"), cors);
+  if (managerQuote && !managerAddressQuote && !resolveByProduct) return reply(400, pending("INVALID_DELIVERY_CONTEXT"), cors);
   const seen = new Set<string>();
-  if (!resolveByProduct) {
+  if (!resolveByProduct && !managerAddressQuote) {
     for (const item of assignments) {
       if (!item || typeof item.productId !== "string" || item.productId.length < 1 || item.productId.length > 160 ||
           typeof item.originId !== "string" || item.originId.length < 1 || item.originId.length > 160) return reply(400, pending("INVALID_ASSIGNMENT"), cors);
@@ -174,7 +175,15 @@ Deno.serve(async (req: Request) => {
     ids.add(productId);
     productsByOrigin.set(originId, ids);
   }
-  if (resolveByProduct) {
+  if (managerAddressQuote) {
+    // General estimates use the configured main warehouse, without product associations.
+    const main = await db.from("ed_delivery_warehouses")
+      .select("id,name,latitude,longitude").eq("name", "Almacén Principal").eq("active", true).limit(2);
+    if (main.error || !Array.isArray(main.data) || main.data.length !== 1) return reply(409, pending("MAIN_WAREHOUSE_NOT_VERIFIED"), cors);
+    const w = main.data[0];
+    if (!w.id || w.latitude == null || w.longitude == null || !inBounds(Number(w.latitude), Number(w.longitude))) return reply(409, pending("MAIN_WAREHOUSE_NOT_VERIFIED"), cors);
+    origins.set(w.id, { id: w.id, name: w.name, lat: Number(w.latitude), lon: Number(w.longitude) });
+  } else if (resolveByProduct) {
     for (const productId of productIds as string[]) {
       const resolved = await db.rpc("ed_geoapify_route_origins_for_product", { p_product_id: productId });
       if (resolved.error || !Array.isArray(resolved.data) || !resolved.data.length) return reply(409, pending("PRODUCT_ORIGIN_NOT_VERIFIED"), cors);
