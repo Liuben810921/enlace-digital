@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import { deliveryCache } from "./delivery-cache.mjs";
 import { geocode, blockLocation } from "./geocode.mjs";
-import { havanaMap, municipalName, normalizedPlaceName, parseStreet, withinMunicipality, isGeocodedPlaceUsable } from "./place-validation.mjs";
+import { havanaMap, municipalName, normalizedPlaceName, parseStreet, withinMunicipality, isGeocodedPlaceUsable, stripMunicipalitySuffix } from "./place-validation.mjs";
 
 const examples = {
   "Arroyo Naranjo":"10 de Octubre entre 1 y Santa Amalia",
