@@ -3,7 +3,17 @@
  'use strict';
  const endpoint='https://ubrvuplslconfxwpfzxj.supabase.co/functions/v1/ed-geoapify-routing';
  const publishableKey='sb_publishable_HofeIvey6J9qHynCjYNUQw_A6sfXTR5';
- async function calculate({token,destination,productIds,purpose}={}){
+ async function warehouses(token){
+  if(typeof token!=='string'||!/^[a-f0-9]{64}$/i.test(token))throw Error('Inicia sesión como gestor.');
+  let response,body;
+  try{
+   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({purpose:'manager-warehouses'}),cache:'no-store',credentials:'omit'});
+   body=await response.json();
+  }catch{throw Error('No se pudieron cargar los almacenes.')}
+  if(!response.ok||!Array.isArray(body.warehouses)||body.warehouses.some(w=>!Number.isSafeInteger(w.number)||w.number<1))throw Error('No se pudieron cargar los almacenes. Revisa tu sesión.');
+  return body.warehouses;
+ }
+ async function calculate({token,destination,productIds,purpose,warehouseNumber}={}){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/i.test(token))throw Error('Sesión del cliente de prueba inválida.');
   if(!destination||destination.province!=='La Habana'||typeof destination.municipality!=='string'||typeof destination.address!=='string')throw Error('Dirección de prueba incompleta.');
   if(!(purpose==='manager-quote'&&productIds===undefined)&&(!Array.isArray(productIds)||!productIds.length||productIds.length>20||productIds.some(id=>typeof id!=='string'||!id.length)||new Set(productIds).size!==productIds.length))throw Error('Productos de prueba inválidos.');
@@ -11,7 +21,7 @@
   const refine='No pudimos ubicar esa dirección en el municipio elegido. Revisa la calle, el número y las entrecalles. El GPS es opcional.';
   let response,body;
   try{
-   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds,...(purpose==='manager-quote'?{purpose}: {})}),cache:'no-store',credentials:'omit'});
+   response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',apikey:publishableKey,Authorization:'Bearer '+token},body:JSON.stringify({destination,productIds,...(purpose==='manager-quote'?{purpose,...(warehouseNumber!==undefined?{warehouseNumber}:{})}: {})}),cache:'no-store',credentials:'omit'});
    body=await response.json();
   }catch{throw Error(retry)}
   const messages={
@@ -32,5 +42,5 @@
   return body;
  }
  if(root)root.EDMainRouteClient=Object.freeze({calculate});
- if(typeof module==='object'&&module.exports)module.exports={calculate,endpoint};
+ if(typeof module==='object'&&module.exports)module.exports={calculate,warehouses,endpoint};
 })(typeof window!=='undefined'?window:globalThis);
