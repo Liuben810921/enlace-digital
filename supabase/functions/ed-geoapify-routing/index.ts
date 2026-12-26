@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.10";
 import { deliveryCache } from "./delivery-cache.mjs";
-import { normalizedPlaceName, municipalName, withinMunicipality, parseStreet } from "./place-validation.mjs";
+import { normalizedPlaceName, municipalName, withinMunicipality, parseStreet, stripMunicipalitySuffix } from "./place-validation.mjs";
 import { blockLocation, geocode } from "./geocode.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
   const hasCoordinates = suppliedCoordinates !== undefined;
   const neighborhood = typeof destination?.neighborhood === "string" ? destination.neighborhood.trim() : "";
   const references = typeof destination?.references === "string" ? destination.references.trim() : "";
-  const streetAddress = typeof destination?.address === "string" ? destination.address.trim() : "";
+  const streetAddress = stripMunicipalitySuffix(typeof destination?.address === "string" ? destination.address : "", destination?.municipality);
   const routeAddress = [streetAddress, references].filter(Boolean).join(", ");
   const normalizedDestination = destination && typeof destination === "object" ? {
     ...destination, address: streetAddress, neighborhood, references
