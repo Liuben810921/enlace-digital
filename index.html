@@ -827,7 +827,7 @@ body:has(#overlay:not(.hidden)) .float-cart{display:none!important}
 #modal.modal:has(#edDeliverySave) #edDeliverySave{max-width:100%;white-space:normal;min-height:48px}
 
 </style><dialog id="aboutDialog" class="about-dialog"><button class="about-close" type="button" aria-label="Cerrar ventana" onclick="document.getElementById(&quot;aboutDialog&quot;).close()">✕</button><section class="philosophy" id="nuestra-filosofia" aria-labelledby="filosofia-titulo"><div class="philosophy-intro"><span class="philosophy-eyebrow">QUIÉNES SOMOS · NUESTRA FILOSOFÍA</span><h2 id="filosofia-titulo">La confianza es nuestra primera conexión.</h2><p>En ENLACE DIGITAL creemos que una buena relación comercial comienza con algo fundamental: <strong>la confianza.</strong></p><p>Nuestra filosofía nace de años de experiencia atendiendo personalmente a nuestros clientes, construyendo relaciones basadas en la honestidad, el respeto y la profesionalidad.</p><p>Creemos en hablar con claridad, ofrecer información verdadera y ayudar a cada persona a encontrar lo que realmente necesita.</p><p>Para nosotros, vender un producto o prestar un servicio no es simplemente completar una operación. Es establecer una conexión que puede convertirse en una relación de confianza duradera.</p><p>Hoy acercamos tecnología, productos y soluciones a nuestros clientes. Mañana seguiremos ampliando nuestras posibilidades, pero manteniendo siempre los mismos principios.</p><strong class="philosophy-signature">Todo comienza con una conexión.</strong></div><div class="philosophy-values"><div><span>01</span><strong>Honestidad</strong><small>Información clara y verdadera, siempre.</small></div><div><span>02</span><strong>Confianza</strong><small>Relaciones que perduran más allá de una compra.</small></div><div><span>03</span><strong>Compromiso</strong><small>Atención profesional antes y después de cada venta.</small></div></div></section></dialog><div class="category-drawer" id="categoryDrawer" onclick="if(event.target===this)closeCategories()"><div class="category-panel"><div class="category-head"><div><h2>Todos los departamentos</h2><p style="color:#667b84;margin:7px 0 0">Encuentra rápidamente lo que necesitas</p></div><button class="category-close" onclick="closeCategories()" aria-label="Cerrar departamentos">✕</button></div><div class="category-grid-modal" id="categoryGridModal"></div></div></div><div id="overlay" class="modalback hidden" onclick="if(event.target===this)closeModal()"><div id="modal" class="modal"></div></div>
-<script src="experiments/havana-delivery-quote/staging-supplier-onboarding.js"></script><script src="experiments/havana-delivery-quote/staging-checkout-context.js"></script><script src="experiments/havana-delivery-quote/staging-adapter.js"></script><script defer src="experiments/havana-delivery-quote/main-delivery-bridge.js"></script><script src="experiments/havana-delivery-quote/quote.js"></script><script src="experiments/havana-delivery-quote/geoapify-offline.js"></script><script src="experiments/havana-delivery-quote/main-route-client.js?v=20261226-manager1"></script><script>
+<script src="experiments/havana-delivery-quote/staging-supplier-onboarding.js"></script><script src="experiments/havana-delivery-quote/staging-checkout-context.js"></script><script src="experiments/havana-delivery-quote/staging-adapter.js"></script><script defer src="experiments/havana-delivery-quote/main-delivery-bridge.js"></script><script src="experiments/havana-delivery-quote/quote.js"></script><script src="experiments/havana-delivery-quote/geoapify-offline.js"></script><script src="experiments/havana-delivery-quote/main-route-client.js?v=20261226-address1"></script><script>
 
 const ED_URL='https://ubrvuplslconfxwpfzxj.supabase.co',ED_KEY='sb_publishable_HofeIvey6J9qHynCjYNUQw_A6sfXTR5',ED_AUTH_KEY='ed_admin_session_v1';
 let edSession=null,edLastCategories='',edSaving=Promise.resolve(),edReady=false,edAdminAuthorized=false,edAdminRole=null;
@@ -1346,65 +1346,53 @@ function edManagerOpenSection(id){
  const body=id==='perfil'?'<div class="panel"><h3>'+esc(g.nombre)+'</h3><p>Gestor N.º '+esc(String(g.numero).padStart(4,'0'))+'</p><p>Teléfono: '+esc(g.telefono)+'</p></div><p class="note">La edición del perfil se habilitará más adelante.</p>':'<div class="panel"><p>'+esc(section.description)+'</p><p class="note">Esta sección está preparada para su próxima implementación.</p></div>';
  modal('<h2>'+esc(section.title)+'</h2>'+body+'<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>');
 }
-let edManagerQuoteProducts=[];
 function edManagerQuoteScreen(){
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
- edManagerQuoteProducts=[];
- const options=state.products.filter(p=>p&&p.id!=null).map(p=>'<option value="'+esc(String(p.id))+'">'+esc(p.name||String(p.id))+'</option>').join('');
- modal('<h2>Cotizar mensajería</h2><p class="note">Selecciona los productos y escribe la dirección de entrega en La Habana. La consulta no crea un pedido.</p>'+
- '<div class="field"><label for="edMqProduct">Producto</label><select id="edMqProduct"><option value="">Seleccionar producto</option>'+options+'</select></div>'+
- '<button type="button" class="secondary" onclick="edManagerQuoteAdd()">Añadir producto</button><div id="edMqSelected" class="note" style="margin:8px 0"></div>'+
- '<div class="field"><label for="edMqMunicipality">Municipio de La Habana</label><select id="edMqMunicipality" onchange="edManagerQuoteInvalidate()"><option value="">Seleccionar municipio</option>'+municipios.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('')+'</select></div>'+
- '<div class="field"><label for="edMqNeighborhood">Barrio o zona (opcional)</label><input id="edMqNeighborhood" maxlength="150" oninput="edManagerQuoteInvalidate()"></div>'+
+ modal('<h2>Cotizar mensajería</h2><p class="note">Consulta una entrega desde el Almacén Principal. Se aplica la tarifa regular de mensajería. No se crea ningún pedido.</p>'+
+ '<input type="hidden" id="edMqProvince" value="La Habana">'+
+ '<div class="field"><label for="edMqMunicipality">Municipio de La Habana</label><select id="edMqMunicipality" onchange="edManagerQuoteMunicipalityChange()"><option value="">Seleccionar municipio</option>'+municipios.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('')+'</select></div>'+
+ '<div class="field"><label for="edMqNeighborhood">Barrio / reparto (opcional)</label>'+edNeighborhoodInput('edMq')+'<p class="note">Selecciona una sugerencia o escribe el barrio si no aparece.</p></div>'+
  '<div class="field"><label for="edMqAddress">Calle, número y entrecalles</label><input id="edMqAddress" maxlength="500" placeholder="Escribe la dirección completa" oninput="edManagerQuoteInvalidate()"></div>'+
  '<div class="field"><label for="edMqReferences">Referencias (opcional)</label><input id="edMqReferences" maxlength="500" oninput="edManagerQuoteInvalidate()"></div>'+
  '<button type="button" id="edMqCalculate" class="primary" style="width:100%" onclick="edManagerQuoteCalculate()">Calcular mensajería</button>'+
  '<div id="edMqResult" role="status" aria-live="polite" style="margin-top:12px"></div>'+
  '<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>');
- edManagerQuoteRender();
+ document.getElementById('edMqNeighborhood').addEventListener('input',edManagerQuoteInvalidate);
+}
+function edManagerQuoteMunicipalityChange(){
+ const n=document.getElementById('edMqNeighborhood');if(n)n.value='';
+ edUpdateNeighborhoodSuggestions('edMq');edManagerQuoteInvalidate();
 }
 function edManagerQuoteInvalidate(){
  const out=document.getElementById('edMqResult');if(out)out.replaceChildren();
 }
-function edManagerQuoteRender(){
- const host=document.getElementById('edMqSelected');if(!host)return;
- host.innerHTML=edManagerQuoteProducts.length?edManagerQuoteProducts.map((id,i)=>{
-  const p=state.products.find(x=>String(x.id)===id);
-  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0"><span>'+esc(p?.name||id)+'</span><button type="button" class="secondary" onclick="edManagerQuoteRemove('+i+')">Quitar</button></div>';
- }).join(''):'Sin productos seleccionados.';
-}
-function edManagerQuoteAdd(){
- const select=document.getElementById('edMqProduct'),id=select?.value;
- if(!id||edManagerQuoteProducts.includes(id))return;
- if(edManagerQuoteProducts.length>=20){document.getElementById('edMqResult').textContent='Puedes consultar hasta 20 productos por vez.';return}
- edManagerQuoteProducts.push(id);select.value='';edManagerQuoteInvalidate();edManagerQuoteRender();
-}
-function edManagerQuoteRemove(i){edManagerQuoteProducts.splice(i,1);edManagerQuoteInvalidate();edManagerQuoteRender()}
 async function edManagerQuoteCalculate(){
  const out=document.getElementById('edMqResult'),button=document.getElementById('edMqCalculate');
  if(!out||!button||button.disabled)return;
  const value=id=>document.getElementById(id)?.value.trim()||'';
- const destination={province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:value('edMqNeighborhood'),address:value('edMqAddress'),references:value('edMqReferences')};
- const productIds=[...edManagerQuoteProducts];
+ const read=()=>({province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:value('edMqNeighborhood'),address:value('edMqAddress'),references:value('edMqReferences')});
+ const destination=read();
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now()){out.textContent='Tu sesión de gestor venció. Inicia sesión nuevamente.';return}
- if(!productIds.length||!destination.municipality||destination.address.length<8){out.textContent='Añade al menos un producto y completa municipio y dirección.';return}
- const products=productIds.map(id=>state.products.find(p=>String(p.id)===id));
- if(products.some(p=>!p)){out.textContent='Un producto ya no está disponible. Vuelve a seleccionarlo.';return}
- const snapshot=JSON.stringify({destination,productIds});button.disabled=true;out.textContent='Consultando la ruta…';
+ if(!destination.municipality||destination.address.length<8){out.textContent='Selecciona el municipio y completa la dirección.';return}
+ button.disabled=true;out.textContent='Consultando la ruta…';
  try{
-  const result=await window.EDMainRouteClient.calculate({token:edManagerSession.token,purpose:'manager-quote',destination,productIds});
+  const result=await window.EDMainRouteClient.calculate({token:edManagerSession.token,purpose:'manager-quote',destination});
   if(!out.isConnected)return;
-  const current=JSON.stringify({destination:{province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:value('edMqNeighborhood'),address:value('edMqAddress'),references:value('edMqReferences')},productIds:edManagerQuoteProducts});
-  if(current!==snapshot){out.textContent='Los datos cambiaron. Calcula nuevamente.';return}
-  const routes=result.routes||[];
-  if(routes.some(r=>!Array.isArray(r.productIds)||r.productIds.some(id=>!productIds.includes(id)))||productIds.some(id=>!routes.some(r=>r.productIds.includes(id))))throw Error('No se pudieron verificar los almacenes de todos los productos.');
-  const quote=edStagingDeliveryQuote(products,routes,state.deliveryTariff||{normalCupPerKm:200,specialCupPerKm:null});
+  if(JSON.stringify(read())!==JSON.stringify(destination)){out.textContent='Los datos cambiaron. Calcula nuevamente.';return}
+  const quote=edRegularDeliveryEstimate(result.routes,state.deliveryTariff||{normalCupPerKm:200});
   if(quote.status!=='CALCULATED')throw Error(quote.reason||'No se pudo calcular la tarifa.');
   const money=n=>Number(n).toLocaleString('es-ES')+' CUP';
-  const km=Math.round(Math.max(...routes.map(r=>Number(r.km))));
-  out.innerHTML='<div class="panel"><strong>Vista previa de mensajería</strong><p>Distancia aproximada: '+km+' km</p><p>Precio al cliente: <strong>'+money(quote.customerShippingCUP)+'</strong></p><p>Costo interno: <strong>'+money(quote.messengerCostCUP)+'</strong></p><p class="note">Salida: '+routes.map(r=>esc(r.originName||r.originId)).join(' · ')+(result.status==='RUTAS_VIALES_APROXIMADAS'?' · Ubicación aproximada por calle.':'')+'</p></div>';
+  const km=Math.round(Math.max(...result.routes.map(r=>Number(r.km))));
+  out.innerHTML='<div class="panel"><strong>Estimado de mensajería</strong><p>Distancia aproximada: '+km+' km</p><p>Precio al cliente: <strong>'+money(quote.customerShippingCUP)+'</strong></p><p class="note">Salida: '+result.routes.map(r=>esc(r.originName||r.originId)).join(' · ')+(result.status==='RUTAS_VIALES_APROXIMADAS'?' · Ubicación aproximada por calle.':'')+'</p></div>';
  }catch(e){if(out.isConnected)out.textContent=e.message||'No se pudo calcular la mensajería.'}
  finally{if(button.isConnected)button.disabled=false}
+}
+function edRegularDeliveryEstimate(routes,tariff){
+ if(!Array.isArray(routes)||!routes.length||routes.some(r=>!Number.isFinite(r.km)||r.km<0||r.km>300))return {status:'PENDIENTE',reason:'La ruta contiene una distancia inválida.'};
+ const rate=Number(tariff?.normalCupPerKm??200);
+ if(!Number.isFinite(rate)||rate<=0)return {status:'PENDIENTE',reason:'La tarifa regular configurada no es válida.'};
+ const billableKm=Math.max(3,...routes.map(r=>Math.round(r.km)));
+ return {status:'CALCULATED',customerShippingCUP:Math.max(600,Math.round(billableKm*rate))};
 }
 async function edManagerAdminLoad(){
  const host=document.getElementById('edManagerAdminList');if(!host)return;host.innerHTML='<p class="note">Cargando gestores…</p>';
@@ -1684,6 +1672,9 @@ function edHavanaStreet(province,value){
  if(province!=='La Habana'||line.length>=8)return line;
  if(/^(?:\d+[a-z]?|[a-z])\s+(?:y\s+(?:\d+[a-z]?|[a-z])|#\s*\d+[a-z]?)$/i.test(line))return 'Calle '+line;
  return line;
+}
+function edHavanaNeighborhoods(municipality){
+ return (ED_CUBA_BARRIOS_HABANA[municipality]||'').split('|').filter(Boolean);
 }
 function edNeighborhoodInput(prefix,value=''){
  return '<input id="'+prefix+'Neighborhood" list="'+prefix+'NeighborhoodSuggestions" autocomplete="address-level3" value="'+esc(value)+'"><datalist id="'+prefix+'NeighborhoodSuggestions"></datalist>';
@@ -2261,7 +2252,7 @@ function edUpdateDeliveryPhone(){const buyer=document.getElementById('buyerConta
 function checkout(){let changes=validateCart();if(changes.removed||changes.adjusted){alert('La disponibilidad ha cambiado. Revisa tu carrito actualizado.');return openCart()}if(!cart.length)return openCart();if(edCustomerSession&&edCustomerProfile){edOfficialRecipientCheckout();return;}let c=currentClient();modal(`<h2>Finalizar compra · Prueba</h2><div class="alert">SIMULACIÓN LOCAL: no se realizan cobros, no se envían pedidos y no se descuenta inventario. Usa datos ficticios y una contraseña de prueba, nunca tu contraseña habitual.</div>${edCustomerSession&&edCustomerProfile?`<div class="panel"><strong>Cuenta oficial activa</strong><p class="note">Puedes elegir o corregir un destinatario guardado para una compra futura. Esta acción no crea pedidos ni afecta a esta simulación.</p><button class="secondary" style="width:100%" onclick="edOfficialRecipientCheckout()">Elegir o corregir destinatario oficial</button></div>`:`<div class="panel"><p class="note">Las compras oficiales aún están desactivadas. Para preparar destinatarios, inicia sesión en tu cuenta oficial.</p><button class="secondary" style="width:100%" onclick="edOfficialCustomerLogin()">Acceder a mi cuenta oficial</button></div>`}${c?`<div class="panel"><strong>✓ Sesión iniciada: ${esc(c.name)}</strong><p class="note">Cliente ${esc(c.id)} · Puedes utilizar tu dirección habitual si la tienes registrada.</p><button class="secondary" onclick="logoutDemo()">Cerrar sesión</button></div>`:`<div class="panel"><strong>¿Ya eres cliente?</strong><p class="note">Puedes entrar con tu teléfono y contraseña y recuperar tus datos.</p><button class="secondary" onclick="loginDemo()">Entrar a mi cuenta</button></div><button class="secondary" style="width:100%" onclick="officialCustomerSignup()">Crear cuenta oficial en Supabase</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edOfficialCustomerLogin()">Mi cuenta oficial y destinatarios</button><p class="note">El registro oficial es independiente de las compras de prueba.</p><h3>Primera compra · Cuenta de prueba</h3>`}<div class="field"><label>Nombre y apellidos *</label><input id="buyerName" required autocomplete="name" value="${esc(c?.name||'')}" placeholder="Nombre completo"></div><div class="field"><label>Teléfono / WhatsApp *</label><input id="buyerContact" required inputmode="tel" oninput="edUpdateDeliveryPhone()" autocomplete="tel" value="${esc(c?.contact||'')}" placeholder="Teléfono de contacto"></div>${c?'':`<div class="field"><label>Contraseña (mínimo 8 caracteres) *</label><input id="newPass" type="password" required minlength="8" autocomplete="new-password"></div>`}<div class="field"><label>¿Quién recibirá el pedido?</label><select id="recipientChoice" onchange="toggleRecipient()"><option value="self">Yo mismo recibiré el pedido</option><option value="other">Otra persona lo recibirá</option></select></div><div id="recipientExtra" class="hidden"><div class="field"><label>Nombre del destinatario *</label><input id="recipientName" required></div><div class="field"><label>Teléfono cubano del destinatario *</label><input id="recipientPhone" inputmode="tel" oninput="edUpdateDeliveryPhone()"></div></div><div id="deliveryPhoneExtra" class="field hidden"><label>Teléfono cubano para coordinar la entrega *</label><input id="deliveryPhoneCuba" type="tel" inputmode="tel" autocomplete="off" placeholder="Ej.: 53544655 o +53 53544655"><p class="note">Obligatorio si el comprador usa un número extranjero o si recibe otra persona.</p></div><h3>Dirección de entrega</h3>${c&&c.address?`<div class="panel"><strong>Dirección habitual</strong><p class="note">${esc([c.address,c.b,c.m].filter(Boolean).join(', '))}</p><div class="field"><label><input type="radio" name="addressChoice" value="usual" checked onchange="toggleDeliveryAddress()"> Usar mi dirección habitual</label></div><div class="field"><label><input type="radio" name="addressChoice" value="other" onchange="toggleDeliveryAddress()"> Entregar en otra dirección</label></div></div>`:''}<div id="deliveryFields" class="${c&&c.address?'hidden':''}"><div class="field"><label>Provincia</label><select><option>La Habana</option></select></div><div class="field"><label>Municipio</label><select id="municipio" onchange="updateBarrios()">${municipios.map(m=>`<option ${c?.m===m?'selected':''}>${esc(m)}</option>`).join('')}</select></div><div class="field"><label>Barrio / reparto</label><select id="barrio" onchange="calcCheckout()"></select></div><div class="field"><label>Calle, número, entrecalles y referencias *</label><textarea id="deliveryAddress" required rows="2" placeholder="Dirección completa">${esc(c?.address||'')}</textarea></div><div class="field"><label><input type="checkbox" id="saveAddress" ${c&&c.address?'':'checked'}> Guardar esta dirección como habitual</label></div></div><div class="field"><label>Método de pago</label><select id="payment" onchange="calcCheckout()"><option value="usd">Efectivo USD en la entrega</option><option value="cup">Efectivo CUP en la entrega</option>${state.zelle?'<option value="zelle">Zelle al momento de la entrega</option>':''}</select></div><div id="cashChange" class="panel"><div class="field"><label>¿Necesitas cambio para pagar los productos?</label><select id="needsChange" onchange="calcCheckout()"><option value="no">No, pagaré el importe exacto</option><option value="yes">Sí, necesito cambio</option></select></div><div id="changeAmountFields" class="hidden"><div class="field"><label>¿Con cuánto dinero vas a pagar los productos?</label><input id="cashTendered" type="number" min="0" step="0.01" inputmode="decimal" oninput="calcCheckout()" placeholder="Importe que entregarás"></div><p id="changeResult" class="note"></p></div></div><div class="panel" id="calculation"></div><p class="note">Zelle: la entrega requiere comprobar el dinero recibido, no solo una captura. La tasa CUP de esta demo es manual, no está conectada a elTOQUE.</p><button class="primary" style="width:100%" onclick="previewOrder()">Revisar y confirmar pedido →</button>`);updateBarrios();if(c&&c.b&&[...document.getElementById('barrio').options].some(x=>x.value===c.b))document.getElementById('barrio').value=c.b;calcCheckout();edUpdateDeliveryPhone()}
 function toggleDeliveryAddress(){let other=document.querySelector('input[name="addressChoice"]:checked')?.value==='other';let f=document.getElementById('deliveryFields');if(f)f.classList.toggle('hidden',!other);if(other){document.getElementById('deliveryAddress').value='';document.getElementById('municipio').selectedIndex=0;updateBarrios();document.getElementById('saveAddress').checked=false}calcCheckout()}
 function toggleRecipient(){document.getElementById('recipientExtra').classList.toggle('hidden',document.getElementById('recipientChoice').value==='self');edUpdateDeliveryPhone()}
-function updateBarrios(){let m=document.getElementById('municipio').value;document.getElementById('barrio').innerHTML=(barrios[m]||['Zona por configurar']).map(b=>`<option>${esc(b)}</option>`).join('');calcCheckout()}
+function updateBarrios(){let m=document.getElementById('municipio').value;document.getElementById('barrio').innerHTML=(edHavanaNeighborhoods(m).length?edHavanaNeighborhoods(m):['Zona por configurar']).map(b=>`<option>${esc(b)}</option>`).join('');calcCheckout()}
 function checkoutAmounts(){let m=document.getElementById('municipio').value,b=document.getElementById('barrio').value,pay=document.getElementById('payment').value,total=cart.reduce((s,c)=>s+(state.products.find(p=>p.id===c.id)?.price||0)*c.qty,0),fee=state.fees[m+'|'+b],rate=Number(state.rate)+Number(state.adjustment);let c=currentClient(),usual=c?.address&&document.querySelector('input[name="addressChoice"]:checked')?.value==='usual';if(usual){m=c.m;b=c.b;fee=state.fees[m+'|'+b]}let allFree=cart.length>0&&cart.every(x=>state.products.find(p=>p.id===x.id)?.freeShipping===true);let actualShippingFee=fee===undefined?null:fee;if(allFree)fee=0;return {m,b,pay,total,fee,rate,shippingFree:allFree,actualShippingFee,companyShippingExpense:allFree?actualShippingFee:0}}
 function calcCheckout(){let {pay,total,fee,rate}=checkoutAmounts();let cash=pay!=='zelle',box=document.getElementById('cashChange');if(box){box.classList.toggle('hidden',!cash);let yes=cash&&document.getElementById('needsChange').value==='yes';document.getElementById('changeAmountFields').classList.toggle('hidden',!yes);if(yes){let amount=Number(document.getElementById('cashTendered').value),due=pay==='cup'?Math.round(total*rate*100)/100:Math.round(total*100)/100,valid=document.getElementById('cashTendered').value!==''&&Number.isFinite(amount)&&amount>=due;document.getElementById('changeResult').textContent=valid?'Cambio para los productos: '+money(Math.round((amount-due)*100)/100)+' '+pay.toUpperCase():'Introduce un importe igual o superior al total de productos.'}}document.getElementById('calculation').innerHTML=`<div class="row"><span>Productos</span><strong>${pay==='cup'?money(total*rate)+' CUP':money(total)+' USD'}</strong></div>${pay==='cup'?`<p class="note">Tasa MANUAL ilustrativa: ${money(state.rate)} + ${money(state.adjustment)} = ${money(rate)} CUP/USD. Sin conexión en vivo a elTOQUE.</p>`:''}<div class="row"><span>Mensajería (pago directo al mensajero)</span><strong>${fee===undefined?'Tarifa pendiente de configurar':(fee===0&&cart.length&&cart.every(x=>state.products.find(p=>p.id===x.id)?.freeShipping)?'GRATIS · Promoción ENLACE DIGITAL':money(fee)+' CUP')}</strong></div>`}
 let checkoutDraft=null;
@@ -3864,7 +3855,7 @@ function edProductOriginsCollect(mode){
  return [...target.querySelectorAll('.ed-product-origin:checked')].map(el=>el.value);
 }
 
-function deliveryBarrios(){let m=document.getElementById('admM').value;document.getElementById('admB').innerHTML=(barrios[m]||['Zona central (por configurar)']).map(b=>`<option>${esc(b)}</option>`).join('');deliveryPrice()}function deliveryPrice(){let m=document.getElementById('admM').value,b=document.getElementById('admB').value;document.getElementById('admFee').value=state.fees[m+'|'+b]??''}function changeProduct(id,k,v){
+function deliveryBarrios(){let m=document.getElementById('admM').value;document.getElementById('admB').innerHTML=(edHavanaNeighborhoods(m).length?edHavanaNeighborhoods(m):['Zona central (por configurar)']).map(b=>`<option>${esc(b)}</option>`).join('');deliveryPrice()}function deliveryPrice(){let m=document.getElementById('admM').value,b=document.getElementById('admB').value;document.getElementById('admFee').value=state.fees[m+'|'+b]??''}function changeProduct(id,k,v){
  const p=state.products.find(x=>x.id===id);if(!p||!['qty','price'].includes(k))return false;
  const previous=p[k];
  const raw=String(v).trim(),number=raw===''?NaN:Number(raw);
