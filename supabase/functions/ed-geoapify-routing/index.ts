@@ -286,6 +286,7 @@ Deno.serve(async (req: Request) => {
   const lat = Number(place.lat), lon = Number(place.lon);
   if (!withinMunicipality(destination.municipality, lat, lon)) return reply(200, pending("DESTINATION_NOT_CONFIRMED_IN_HAVANA"), cors);
   const formattedDestination = String(place.formatted ?? routeAddress).slice(0, 500);
+  if (storeTextPoint) await shared.savePlace(normalizedDestination, lat, lon, routePrecision);
   if (needsSave && !managerQuote) {
     const { error } = await db.from("clientes_direcciones_entrega").update({
       latitud: lat, longitud: lon, geocodificacion_precision: routePrecision,
@@ -370,8 +371,7 @@ Deno.serve(async (req: Request) => {
   if (routes.length !== origins.size) return reply(503, pending("ROUTE_CACHE_INCOMPLETE"), cors);
   const farthest = [...routes].sort((a, b) => b.km - a.km)[0];
   await Promise.all([
-    common.save(routeByOrigin),
-    storeTextPoint ? shared.savePlace(normalizedDestination,lat,lon,routePrecision) : null
+    common.save(routeByOrigin)
   ]);
   if (!managerQuote && (personalWrites.length || needsSave)) await db.from("clientes_direcciones_entrega").update({
     distancia_km: farthest.km, punto_salida_id: farthest.originId,
