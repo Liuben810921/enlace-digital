@@ -121,3 +121,13 @@ export function localDestination(destination) {
   const suffix = precise ? " #"+house : cross.length === 1 ? " y "+cross[0] : " entre "+cross.join(" y ");
   return {lat, lon, formatted:street+suffix+", "+municipality+", La Habana", precision:precise?"address":"street"};
 }
+
+
+export function stripMunicipalitySuffix(address, municipality) {
+  const raw = String(address ?? "").trim();
+  const suffix = String(municipality ?? "").trim();
+  if (!raw || !suffix) return raw;
+  const escaped = suffix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&");
+  const pattern = new RegExp(`(?:\\s*,\\s*|\\s+)${escaped}\\s*[.,;]*$`, "i");
+  return raw.replace(pattern, "").trim();
+}
