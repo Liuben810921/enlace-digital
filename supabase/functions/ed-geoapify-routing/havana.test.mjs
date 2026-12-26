@@ -51,13 +51,35 @@ test("all 15 municipalities include a real map match, independent of spelling",(
   const old = blockLocation({municipality:"Habana Vieja",address:"Aguacate #105"});
   assert.equal(old?.precision,"address");
 });
-test("Mónaco and the short Cortina street name resolve through the local map",()=>{
-  const point=blockLocation({municipality:"Diez de Octubre",neighborhood:"Mónaco",
-    address:"Calle Cortina edificio 573 apto 4 entre Ave Acosta y O'Farril"});
-  assert.ok(point);
-  assert.equal(point.precision,"street");
-  assert.equal(withinMunicipality("Diez de Octubre",point.lat,point.lon),true);
-  assert.deepEqual([point.lat,point.lon],[23.089274,-82.372864]);
+test("delivery routing ignores barrio and resolves Cortina from the address",()=>{
+  const address="Calle Cortina edificio 573 apto 4 entre Ave Acosta y O'Farril";
+  const results=["","Mónaco","Santos Suárez"].map(neighborhood=>
+    blockLocation({municipality:"Diez de Octubre",neighborhood,address}));
+  assert.ok(results.every(Boolean));
+  assert.deepEqual(results.map(p=>[p.lat,p.lon,p.precision]),[
+    [23.089274,-82.372864,"street"],
+    [23.089274,-82.372864,"street"],
+    [23.089274,-82.372864,"street"]
+  ]);
+});
+test("geocoder search text excludes the selected barrio",async()=>{
+  const queries=[];
+  await geocode({municipality:"Diez de Octubre",neighborhood:"Mónaco",
+    address:"Calle Ejemplo #123 entre Acosta y Cortina"},"test-key",
+    async input=>{queries.push(new URL(input).searchParams.get("text")||"");return Response.json({results:[]})});
+  assert.ok(queries.length>0);
+  assert.ok(queries.every(query=>!query.includes("Mónaco")));
+});
+test("shared address cache key is independent of barrio",async()=>{
+  async function keyFor(neighborhood){
+    let captured="";
+    const db={from(){const q={select(){return q;},eq(column,value){if(column==="cache_key")captured=value;return q;},async maybeSingle(){return {data:null,error:null};}};return q;}};
+    await deliveryCache(db,"test-secret").getPlace({municipality:"Diez de Octubre",neighborhood,
+      address:"Calle Cortina edificio 573 apto 4 entre Ave Acosta y O'Farril"});
+    return captured;
+  }
+  assert.equal(await keyFor(""),await keyFor("Mónaco"));
+  assert.equal(await keyFor("Mónaco"),await keyFor("Santos Suárez"));
 });
 test("every unambiguous street, block and building key can be entered as text",()=>{
   for(const [municipality,area] of Object.entries(havanaMap)){
