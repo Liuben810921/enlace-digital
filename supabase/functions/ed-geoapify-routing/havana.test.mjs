@@ -51,6 +51,14 @@ test("all 15 municipalities include a real map match, independent of spelling",(
   const old = blockLocation({municipality:"Habana Vieja",address:"Aguacate #105"});
   assert.equal(old?.precision,"address");
 });
+test("Mónaco and the short Cortina street name resolve through the local map",()=>{
+  const point=blockLocation({municipality:"Diez de Octubre",neighborhood:"Mónaco",
+    address:"Calle Cortina edificio 573 apto 4 entre Ave Acosta y O'Farril"});
+  assert.ok(point);
+  assert.equal(point.precision,"street");
+  assert.equal(withinMunicipality("Diez de Octubre",point.lat,point.lon),true);
+  assert.deepEqual([point.lat,point.lon],[23.089274,-82.372864]);
+});
 test("every unambiguous street, block and building key can be entered as text",()=>{
   for(const [municipality,area] of Object.entries(havanaMap)){
     for(const [k,v] of Object.entries(area.points)){
