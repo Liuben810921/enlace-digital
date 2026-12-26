@@ -41,6 +41,6 @@
   const allowedRouteStatus=body?.status==='RUTAS_VIALES_APROXIMADAS'?'approximate':'verified';if(!['RUTAS_VIALES_REALES','RUTAS_VIALES_APROXIMADAS'].includes(body?.status)||!Array.isArray(body.routes)||!body.routes.length||!body.destination||!Number.isFinite(body.destination.lat)||!Number.isFinite(body.destination.lon)||body.routes.some(r=>r?.status!==allowedRouteStatus||typeof r.originId!=='string'||!Number.isFinite(r.km)||r.km<0||!Number.isFinite(r.durationSeconds)))throw Error('No pudimos verificar la distancia. Vuelve a intentarlo.');
   return body;
  }
- if(root)root.EDMainRouteClient=Object.freeze({calculate});
+ if(root)root.EDMainRouteClient=Object.freeze({calculate,warehouses});
  if(typeof module==='object'&&module.exports)module.exports={calculate,warehouses,endpoint};
 })(typeof window!=='undefined'?window:globalThis);
