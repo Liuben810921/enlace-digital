@@ -133,5 +133,5 @@ export function stripMunicipalitySuffix(address, municipality) {
   if (normalize(candidate) !== normalize(suffix)) return tail;
   const prefix = tail.slice(0, -suffix.length);
   if (!/[\s,]$/.test(prefix)) return tail;
-  return prefix.replace(/[\s,]+$/, "").trim();
+  return prefix.replace(/[\s,.;]+$/, "").trim();
 }
