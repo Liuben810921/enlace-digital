@@ -13,7 +13,7 @@ async function load(){
   const [ss,ww,ll]=await Promise.all([api('ed_delivery_suppliers?select=*'),api('ed_delivery_warehouses?select=*'),api('ed_product_warehouses?select=product_id,warehouse_id')]);
   if(!Array.isArray(ss)||!Array.isArray(ww)||!Array.isArray(ll))throw Error('Respuesta incompleta de la base principal');
   localStorage.setItem(S,JSON.stringify(ss.map(x=>({id:x.id,name:x.name,active:x.active!==false}))));
-  localStorage.setItem(O,JSON.stringify(ww.map(x=>({id:x.id,name:x.name,type:x.type,supplierId:x.supplier_id,municipality:x.municipality,address:x.address,lat:x.latitude,lng:x.longitude,active:x.active!==false,defaultForSupplier:x.default_for_supplier===true}))));
+  localStorage.setItem(O,JSON.stringify(ww.map(x=>({id:x.id,warehouseNumber:Number(x.warehouse_number)||null,name:x.name,type:x.type,supplierId:x.supplier_id,municipality:x.municipality,address:x.address,lat:x.latitude,lng:x.longitude,active:x.active!==false,defaultForSupplier:x.default_for_supplier===true}))));
   const assoc={};ll.forEach(x=>(assoc[String(x.product_id)]??=[]).push(x.warehouse_id));localStorage.setItem(A,JSON.stringify(assoc));return true;
  }catch(e){status('No se pudo cargar entregas desde la base principal: '+e.message,true);return false}finally{busy=false}
 }
@@ -24,7 +24,7 @@ function init(){
  wrap('edDeliverySuppliersRead',()=>read(S,[]));
  wrap('edDeliveryOriginsRead',()=>read(O,[]));
  wrap('edProductOriginsRead',()=>read(A,{}));
- wrap('edDeliveryPersistAndInvalidate',(old,a)=>{const ok=old.apply(window,a);if(ok&&(a[0]===S||a[0]===O))saveEntities().then(()=>status('Guardado en la base principal.')).catch(e=>status('No se confirmó el guardado principal: '+e.message,true));return ok});
+ wrap('edDeliveryPersistAndInvalidate',(old,a)=>{const ok=old.apply(window,a);if(ok&&(a[0]===S||a[0]===O))saveEntities().then(async()=>{await load();status('Guardado en la base principal. La numeración está sincronizada.')}).catch(e=>status('No se confirmó el guardado principal: '+e.message,true));return ok});
  wrap('edProductOriginsSave',(old,a)=>{const ok=old.apply(window,a);if(ok)saveAssociations().then(()=>status('Asociación guardada en la base principal.')).catch(e=>status('No se confirmó la asociación: '+e.message,true));return ok});
  const oldTab=window.adminTab;if(typeof oldTab==='function')window.adminTab=function(tab){if(tab==='delivery'||tab==='inventory'){load().then(ok=>{if(ok)oldTab.call(window,tab)});return}return oldTab.apply(this,arguments)};
  const oldLogin=window.edLogin;if(typeof oldLogin==='function')window.edLogin=async function(){const r=await oldLogin.apply(this,arguments);if(edAdminAuthorized)await load();return r};
