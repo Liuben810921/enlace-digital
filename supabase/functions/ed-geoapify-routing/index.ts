@@ -23,7 +23,7 @@ async function sha256(value: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
-function pending(reason: string) {
+function managerRouteLog(stage: string, details: Record<string, unknown>) {\n  console.info("ed_manager_quote", JSON.stringify({ stage, ...details }));\n}\nfunction pending(reason: string) {
   return { status: "PENDIENTE", reason, routes: [], destination: null };
 }
 const ROUTE_CACHE_VERSION = "geoapify-drive-v1";
@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
   const savedPointOK = withinMunicipality(destination.municipality, Number(deliveryAddress.latitud), Number(deliveryAddress.longitud)) &&
     (savedPrecision === "coordinates" || (["street", "address"].includes(savedPrecision) && !!savedLabel &&
       !["havana", "la habana", "havana cuba", "la habana cuba", "havana la habana cuba"].includes(savedLabel)));
-  const block = blockLocation(normalizedDestination);
+  const block = blockLocation(normalizedDestination);\n  if (managerQuote) {\n    const parsed = parseStreet(streetAddress);\n    managerRouteLog("destination", { municipalityKnown: !!municipalName(destination.municipality), hasNeighborhood: !!neighborhood, streetKey: parsed.key, crossCount: parsed.cross.length, localResolved: !!block, localPrecision: block?.precision ?? null });\n  }
   if (hasCoordinates) {
     place = { lat: Number(suppliedCoordinates.lat), lon: Number(suppliedCoordinates.lon), formatted: routeAddress };
     routePrecision = "coordinates";
@@ -263,7 +263,7 @@ Deno.serve(async (req: Request) => {
     if (!GEOAPIFY_KEY) return reply(503, pending("GEOAPIFY_API_KEY_NOT_CONFIGURED"), cors);
     const reservation = await db.rpc("ed_reserve_geoapify_credits", { p_credits: 8 });
     if (reservation.error || reservation.data !== true) return reply(429, pending("MAIN_DAILY_ROUTE_BUDGET_EXHAUSTED"), cors);
-    const match = await geocode(normalizedDestination, GEOAPIFY_KEY);
+    const match = await geocode(normalizedDestination, GEOAPIFY_KEY);\n    if (managerQuote) managerRouteLog("geocode_fallback", { found: !!match.place, reason: match.reason ?? null, precision: match.precision ?? null });
     // Do not bill a generic street centre when a specific crossing could not be resolved.
     if (!match.place || (specifiedCross && match.precision !== "address")) {
       const reason = match.reason || "DESTINATION_NOT_CONFIRMED_IN_HAVANA";
@@ -316,20 +316,20 @@ Deno.serve(async (req: Request) => {
     routeUrl.searchParams.set("apiKey", GEOAPIFY_KEY);
     try {
       const response = await fetch(routeUrl, { signal: AbortSignal.timeout(12000), headers: { "Accept": "application/json" } });
-      if (!response.ok) return reply(502, pending("ROUTING_PROVIDER_ERROR"), cors);
+      if (!response.ok) {\n        if (managerQuote) managerRouteLog("routing_failure", { status: response.status });\n        return reply(502, pending("ROUTING_PROVIDER_ERROR"), cors);\n      }
       const body = await response.json();
       const feature = body?.features?.length === 1 ? body.features[0] : null;
       const meters = feature?.properties?.distance, seconds = feature?.properties?.time;
       if (!feature || !["LineString", "MultiLineString"].includes(feature?.geometry?.type) ||
           !Number.isFinite(meters) || meters < 0 || meters > 300000 || !Number.isFinite(seconds) || seconds < 0) {
-        return reply(200, pending("ROAD_ROUTE_NOT_AVAILABLE"), cors);
+        if (managerQuote) managerRouteLog("routing_failure", { reason: "ROAD_ROUTE_NOT_AVAILABLE" });\n        return reply(200, pending("ROAD_ROUTE_NOT_AVAILABLE"), cors);
       }
       freshRoutes.push({
         originId: point.id, originName: point.name, km: meters / 1000, billableKm: Math.max(3, Math.round(meters / 1000)), durationSeconds: Math.round(seconds),
         provider: "Geoapify", status: routePrecision === "street" ? "approximate" : "verified",
         precision: routePrecision
       });
-    } catch { return reply(502, pending("ROUTING_UNAVAILABLE"), cors); }
+    } catch {\n      if (managerQuote) managerRouteLog("routing_failure", { reason: "ROUTING_UNAVAILABLE" });\n      return reply(502, pending("ROUTING_UNAVAILABLE"), cors);\n    }
   }
   const personalWrites = managerQuote ? [] : [...reusedRoutes, ...freshRoutes];
   if (personalWrites.length) {
