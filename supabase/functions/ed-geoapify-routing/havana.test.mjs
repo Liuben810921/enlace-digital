@@ -62,6 +62,14 @@ test("delivery routing ignores barrio and resolves Cortina from the address",()=
     [23.089274,-82.372864,"street"]
   ]);
 });
+test("a municipality repeated at the end of the address is stripped before routing",()=>{
+  const address="Calle Cortina edificio 573 apto 4 entre Ave Acosta y O' Farril. Diez de Octubre";
+  const cleaned=stripMunicipalitySuffix(address,"Diez de Octubre");
+  assert.equal(cleaned,"Calle Cortina edificio 573 apto 4 entre Ave Acosta y O' Farril");
+  const point=blockLocation({municipality:"Diez de Octubre",address:cleaned});
+  assert.ok(point);
+  assert.deepEqual([point.lat,point.lon,point.precision],[23.089274,-82.372864,"street"]);
+});
 test("geocoder search text excludes the selected barrio",async()=>{
   const queries=[];
   await geocode({municipality:"Diez de Octubre",neighborhood:"Mónaco",
