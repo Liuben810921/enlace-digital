@@ -62,6 +62,17 @@ test("delivery routing ignores barrio and resolves Cortina from the address",()=
     [23.089274,-82.372864,"street"]
   ]);
 });
+test("Callejón San Juan resolves only for its confirmed Coliseo–Dolores segment",()=>{
+  const alley=blockLocation({municipality:"Arroyo Naranjo",
+    address:"Callejón San Juan #7b entre Coliseo y Dolores"});
+  const mappedStreet=blockLocation({municipality:"Arroyo Naranjo",
+    address:"Calle San Juan entre Coliseo y Dolores"});
+  assert.ok(alley);
+  assert.deepEqual([alley.lat,alley.lon,alley.precision],[23.0667,-82.36142,"street"]);
+  assert.deepEqual([alley.lat,alley.lon],[mappedStreet.lat,mappedStreet.lon]);
+  assert.equal(blockLocation({municipality:"Arroyo Naranjo",
+    address:"Callejón San Juan entre Coliseo y Franklin"}),null);
+});
 test("a municipality repeated at the end of the address is stripped before routing",()=>{
   const address="Calle Cortina edificio 573 apto 4 entre Ave Acosta y O' Farril. Diez de Octubre";
   const cleaned=stripMunicipalitySuffix(address,"Diez de Octubre");
