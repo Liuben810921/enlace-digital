@@ -250,6 +250,7 @@ Deno.serve(async (req: Request) => {
   } else if (block && (!savedPointOK || savedPrecision === "street")) {
     place = block;
     routePrecision = block.precision;
+    storeTextPoint = true;
     needsSave = deliveryAddress.latitud !== block.lat || deliveryAddress.longitud !== block.lon || savedPrecision !== routePrecision;
   } else if (savedPointOK && !(specifiedCross && savedPrecision === "street")) {
     // Stored matches lack the original provider ranking. Check the coordinates
