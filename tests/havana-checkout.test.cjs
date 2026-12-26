@@ -13,7 +13,7 @@ const base={nombre:'Prueba',telefono:'00000000',residencia:'cuba',numero:1,provi
 function shop({routes=[route('w1',8.78,['5'])],products=[{id:5}],lines,tariff}={}){
   const state={products:products.map(p=>({name:'Equipo',qty:5,price:100,disponible:true,...p})),deliveryTariff:tariff||{normalCupPerKm:200}};
   const elements=new Map(),requests=[],alerts=[],orders=[];
-  const el=id=>{if(!elements.has(id))elements.set(id,{textContent:'',style:{},isConnected:true,replaceChildren(...children){this.children=children},append(child){this.children.push(child)}});return elements.get(id)};
+  const el=id=>{if(!elements.has(id))elements.set(id,{tagName:id.endsWith('Neighborhood')?'SELECT':'DIV',value:'',dataset:{},hidden:false,innerHTML:'',textContent:'',style:{},isConnected:true,replaceChildren(...children){this.children=children},append(child){this.children.push(child)}});return elements.get(id)};
   let rendered='';
   const ctx={state,cart:lines||products.map(p=>({id:p.id,qty:1})),ED_CUSTOMER_MAIN_ROUTING_ENABLED:true,ED_CUSTOMER_STAGING_MODE:false,
     edInventoryLoaded:true,edInventoryPendingSaves:0,edInventorySnapshot:JSON.stringify(state.products),edDeliveryContextRevision:()=>0,
@@ -98,7 +98,7 @@ test('a cart change between calculation and confirmation prevents a saved test o
   const s=shop();await s.start();s.ctx.cart[0].qty++;await s.confirm();assert.equal(s.orders.length,0);
 });
 test('lists all 15 municipalities and keeps short Havana intersections usable without GPS',()=>{
-  const s=shop(),m=s.el('officialMunicipality'),p=s.el('officialProvince'),list=s.el('officialNeighborhoodSuggestions');
+  const s=shop(),m=s.el('officialMunicipality'),p=s.el('officialProvince'),list=s.el('officialNeighborhood');
   const catalog=vm.runInContext('ED_CUBA_BARRIOS_HABANA',s.ctx);p.value='La Habana';
   assert.equal(Object.keys(catalog).length,15);let count=0;
   for(const [name,labels] of Object.entries(catalog)){
