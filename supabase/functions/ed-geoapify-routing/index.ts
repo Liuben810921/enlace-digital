@@ -217,14 +217,6 @@ Deno.serve(async (req: Request) => {
     }
   }
   if (origins.size < 1 || origins.size > 10) return reply(400, pending("TOO_MANY_ORIGINS"), cors);
-  // Display only permanent warehouse numbers in route results.
-  const numbers = await db.from("ed_delivery_warehouses").select("id,warehouse_number").in("id", [...origins.keys()]);
-  if (numbers.error || !Array.isArray(numbers.data) || numbers.data.length !== origins.size) return reply(503, pending("WAREHOUSES_UNAVAILABLE"), cors);
-  for (const row of numbers.data) {
-    const origin = origins.get(row.id);
-    if (!origin || !row.warehouse_number) return reply(503, pending("WAREHOUSES_UNAVAILABLE"), cors);
-    origin.name = "Almacén N.º " + row.warehouse_number;
-  }
 
   const savedAddress = managerQuote
     ? { error: false, data: { id: null, latitud: null, longitud: null, geocodificacion_precision: null, geocodificacion_direccion: null } }
