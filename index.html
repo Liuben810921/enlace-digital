@@ -827,7 +827,7 @@ body:has(#overlay:not(.hidden)) .float-cart{display:none!important}
 #modal.modal:has(#edDeliverySave) #edDeliverySave{max-width:100%;white-space:normal;min-height:48px}
 
 </style><dialog id="aboutDialog" class="about-dialog"><button class="about-close" type="button" aria-label="Cerrar ventana" onclick="document.getElementById(&quot;aboutDialog&quot;).close()">✕</button><section class="philosophy" id="nuestra-filosofia" aria-labelledby="filosofia-titulo"><div class="philosophy-intro"><span class="philosophy-eyebrow">QUIÉNES SOMOS · NUESTRA FILOSOFÍA</span><h2 id="filosofia-titulo">La confianza es nuestra primera conexión.</h2><p>En ENLACE DIGITAL creemos que una buena relación comercial comienza con algo fundamental: <strong>la confianza.</strong></p><p>Nuestra filosofía nace de años de experiencia atendiendo personalmente a nuestros clientes, construyendo relaciones basadas en la honestidad, el respeto y la profesionalidad.</p><p>Creemos en hablar con claridad, ofrecer información verdadera y ayudar a cada persona a encontrar lo que realmente necesita.</p><p>Para nosotros, vender un producto o prestar un servicio no es simplemente completar una operación. Es establecer una conexión que puede convertirse en una relación de confianza duradera.</p><p>Hoy acercamos tecnología, productos y soluciones a nuestros clientes. Mañana seguiremos ampliando nuestras posibilidades, pero manteniendo siempre los mismos principios.</p><strong class="philosophy-signature">Todo comienza con una conexión.</strong></div><div class="philosophy-values"><div><span>01</span><strong>Honestidad</strong><small>Información clara y verdadera, siempre.</small></div><div><span>02</span><strong>Confianza</strong><small>Relaciones que perduran más allá de una compra.</small></div><div><span>03</span><strong>Compromiso</strong><small>Atención profesional antes y después de cada venta.</small></div></div></section></dialog><div class="category-drawer" id="categoryDrawer" onclick="if(event.target===this)closeCategories()"><div class="category-panel"><div class="category-head"><div><h2>Todos los departamentos</h2><p style="color:#667b84;margin:7px 0 0">Encuentra rápidamente lo que necesitas</p></div><button class="category-close" onclick="closeCategories()" aria-label="Cerrar departamentos">✕</button></div><div class="category-grid-modal" id="categoryGridModal"></div></div></div><div id="overlay" class="modalback hidden" onclick="if(event.target===this)closeModal()"><div id="modal" class="modal"></div></div>
-<script src="experiments/havana-delivery-quote/staging-supplier-onboarding.js"></script><script src="experiments/havana-delivery-quote/staging-checkout-context.js"></script><script src="experiments/havana-delivery-quote/staging-adapter.js"></script><script defer src="experiments/havana-delivery-quote/main-delivery-bridge.js"></script><script src="experiments/havana-delivery-quote/quote.js"></script><script src="experiments/havana-delivery-quote/geoapify-offline.js"></script><script src="experiments/havana-delivery-quote/main-route-client.js?v=20261226-address1"></script><script>
+<script src="experiments/havana-delivery-quote/staging-supplier-onboarding.js"></script><script src="experiments/havana-delivery-quote/staging-checkout-context.js"></script><script src="experiments/havana-delivery-quote/staging-adapter.js"></script><script defer src="experiments/havana-delivery-quote/main-delivery-bridge.js?v=20261226-warehouse1"></script><script src="experiments/havana-delivery-quote/quote.js"></script><script src="experiments/havana-delivery-quote/geoapify-offline.js"></script><script src="experiments/havana-delivery-quote/main-route-client.js?v=20261226-warehouse1"></script><script>
 
 const ED_URL='https://ubrvuplslconfxwpfzxj.supabase.co',ED_KEY='sb_publishable_HofeIvey6J9qHynCjYNUQw_A6sfXTR5',ED_AUTH_KEY='ed_admin_session_v1';
 let edSession=null,edLastCategories='',edSaving=Promise.resolve(),edReady=false,edAdminAuthorized=false,edAdminRole=null;
@@ -1348,7 +1348,8 @@ function edManagerOpenSection(id){
 }
 function edManagerQuoteScreen(){
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
- modal('<h2>Cotizar mensajería</h2><p class="note">Consulta una entrega desde el Almacén Principal. Se aplica la tarifa regular de mensajería. No se crea ningún pedido.</p>'+
+ modal('<h2>Cotizar mensajería</h2><p class="note">Selecciona el almacén de salida y la dirección de entrega. Se aplica la tarifa regular. No se crea ningún pedido.</p>'+
+ '<div class="field"><label for="edMqWarehouse">Almacén de salida</label><select id="edMqWarehouse" disabled onchange="edManagerQuoteInvalidate()"><option value="">Cargando almacenes…</option></select></div>'+
  '<input type="hidden" id="edMqProvince" value="La Habana">'+
  '<div class="field"><label for="edMqMunicipality">Municipio de La Habana</label><select id="edMqMunicipality" onchange="edManagerQuoteMunicipalityChange()"><option value="">Seleccionar municipio</option>'+municipios.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('')+'</select></div>'+
  '<div class="field"><label for="edMqNeighborhood">Barrio / reparto (opcional)</label>'+edNeighborhoodInput('edMq')+'<p class="note">Selecciona una sugerencia o escribe el barrio si no aparece.</p></div>'+
@@ -1358,6 +1359,20 @@ function edManagerQuoteScreen(){
  '<div id="edMqResult" role="status" aria-live="polite" style="margin-top:12px"></div>'+
  '<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>');
  document.getElementById('edMqNeighborhood').addEventListener('input',edManagerQuoteInvalidate);
+ edManagerQuoteWarehousesLoad();
+}
+async function edManagerQuoteWarehousesLoad(){
+ const select=document.getElementById('edMqWarehouse'),button=document.getElementById('edMqCalculate');
+ if(!select||!button)return;
+ button.disabled=true;
+ try{
+  const warehouses=await window.EDMainRouteClient.warehouses(edManagerSession.token);
+  if(!select.isConnected)return;
+  select.innerHTML='<option value="">Seleccionar almacén</option>'+warehouses.map(w=>'<option value="'+w.number+'">Almacén N.º '+w.number+'</option>').join('');
+  if(warehouses.length===1)select.value=String(warehouses[0].number);
+  select.disabled=!warehouses.length;button.disabled=!warehouses.length;
+  if(!warehouses.length)document.getElementById('edMqResult').textContent='No hay almacenes activos con ubicación verificada.';
+ }catch(e){if(select.isConnected){select.innerHTML='<option value="">No disponible</option>';document.getElementById('edMqResult').textContent=e.message;}}
 }
 function edManagerQuoteMunicipalityChange(){
  const n=document.getElementById('edMqNeighborhood');if(n)n.value='';
@@ -1371,14 +1386,15 @@ async function edManagerQuoteCalculate(){
  if(!out||!button||button.disabled)return;
  const value=id=>document.getElementById(id)?.value.trim()||'';
  const read=()=>({province:'La Habana',municipality:value('edMqMunicipality'),neighborhood:value('edMqNeighborhood'),address:value('edMqAddress'),references:value('edMqReferences')});
- const destination=read();
+ const destination=read(),warehouseNumber=Number(value('edMqWarehouse'));
+ if(!Number.isSafeInteger(warehouseNumber)||warehouseNumber<1){out.textContent='Selecciona el almacén de salida.';return}
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now()){out.textContent='Tu sesión de gestor venció. Inicia sesión nuevamente.';return}
  if(!destination.municipality||destination.address.length<8){out.textContent='Selecciona el municipio y completa la dirección.';return}
  button.disabled=true;out.textContent='Consultando la ruta…';
  try{
-  const result=await window.EDMainRouteClient.calculate({token:edManagerSession.token,purpose:'manager-quote',destination});
+  const result=await window.EDMainRouteClient.calculate({token:edManagerSession.token,purpose:'manager-quote',destination,warehouseNumber});
   if(!out.isConnected)return;
-  if(JSON.stringify(read())!==JSON.stringify(destination)){out.textContent='Los datos cambiaron. Calcula nuevamente.';return}
+  if(Number(value('edMqWarehouse'))!==warehouseNumber||JSON.stringify(read())!==JSON.stringify(destination)){out.textContent='Los datos cambiaron. Calcula nuevamente.';return}
   const quote=edRegularDeliveryEstimate(result.routes,state.deliveryTariff||{normalCupPerKm:200});
   if(quote.status!=='CALCULATED')throw Error(quote.reason||'No se pudo calcular la tarifa.');
   const money=n=>Number(n).toLocaleString('es-ES')+' CUP';
@@ -3043,6 +3059,9 @@ function edDeliverySendProductToQuote(){
  select.focus();
  return true;
 }
+function edWarehouseLabel(o){
+ const n=Number(o?.warehouseNumber);return Number.isSafeInteger(n)&&n>0?'Almacén N.º '+n:'Almacén pendiente de numeración';
+}
 function edDeliveryAssignmentOptionsChange(){
  const productId=document.getElementById('edAssignProduct')?.value;
  const operation=document.getElementById('edAssignOperation')?.value||'add';
@@ -3064,9 +3083,9 @@ function edDeliveryAssignmentOptionsChange(){
   return true;
  });
  const previous=select.value;
- select.innerHTML='<option value="">Selecciona almacén</option>'+eligible.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.name)+' — '+esc(o.type==='proveedor'?(suppliers.find(p=>p.id===o.supplierId)?.name||'Proveedor'):'Propio')+'</option>').join('');
+ select.innerHTML='<option value="">Selecciona almacén</option>'+eligible.map(o=>'<option value="'+esc(o.id)+'">'+esc(edWarehouseLabel(o))+' · '+esc(o.name)+' — '+esc(o.type==='proveedor'?(suppliers.find(p=>p.id===o.supplierId)?.name||'Proveedor'):'Propio')+'</option>').join('');
  if(eligible.some(o=>o.id===previous))select.value=previous;
- if(details)details.textContent=!product?'Selecciona primero un producto.':links.length?'Asociaciones actuales: '+links.map(id=>origins.find(o=>o.id===id)?.name||'Almacén no disponible').join(', '):'El producto no tiene almacenes asociados.';
+ if(details)details.textContent=!product?'Selecciona primero un producto.':links.length?'Asociaciones actuales: '+links.map(id=>origins.find(o=>o.id===id)?edWarehouseLabel(origins.find(o=>o.id===id)):'Almacén no disponible').join(', '):'El producto no tiene almacenes asociados.';
  return true;
 }
 function edDeliveryAssignProductWarehouse(){
@@ -3422,7 +3441,7 @@ function edDeliveryOriginsPanel(){
   const supplier=supplierById(o.supplierId),n=assignedCount(o.id);
   const products=Object.entries(associations).filter(([,ids])=>Array.isArray(ids)&&ids.includes(o.id)).map(([id])=>id);
   const stateText=o.active===false?'Inactivo':'Activo';
-  return '<article class="edWarehouseCard"><div class="edCardHeading"><div><strong>'+esc(o.name)+'</strong><div class="edMeta">'+esc([o.address,o.municipality,'La Habana'].filter(Boolean).join(' · '))+'</div><div class="edMeta">Ubicación: '+(Number.isFinite(o.lat)&&Number.isFinite(o.lng)?esc(o.lat+', '+o.lng):'pendiente')+(supplier?' · '+esc(supplier.name):'')+'</div></div><span class="edState '+(o.active===false?'isOff':'isOn')+'">'+stateText+'</span></div>'+(o.type==='proveedor'?'<p class="edMeta">'+(o.defaultForSupplier===true?'Almacén predeterminado · ':'')+n+' producto(s) asociado(s)</p>':'<p class="edMeta">'+n+' producto(s) asociado(s)</p>')+(n?'<details class="edSubDetails"><summary>Productos y asignaciones ('+n+')</summary><fieldset id="edReassignProducts-'+esc(o.id)+'"'+(locked?' disabled':'')+'><legend>Productos asociados</legend>'+products.map(id=>'<label class="edCheckRow"><input type="checkbox" value="'+esc(id)+'" checked> '+esc(productName(id))+'</label>').join('')+'</fieldset><div class="edActions"><label class="edSelectLabel">Reasignar a<select id="edReassignTarget-'+esc(o.id)+'"><option value="">Selecciona almacén compatible</option>'+items.filter(x=>x.id!==o.id&&x.active!==false&&x.type===o.type&&(o.type==='propio'||x.supplierId===o.supplierId&&supplierById(o.supplierId)?.active!==false)).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label>'+btn('Reasignar seleccionados','edDeliveryReassignWarehouse('+arg(o.id)+')')+btn('Desvincular seleccionados','edDeliveryUnlinkWarehouseProducts('+arg(o.id)+')')+'</div></details>':'')+'<details class="edSubDetails"><summary>Acciones del almacén</summary><div class="edActions">'+btn('Editar','edDeliveryOriginEdit('+arg(o.id)+')')+(o.type==='proveedor'?btn(o.defaultForSupplier===true?'Predeterminado':'Hacer predeterminado','edDeliveryOriginSetDefault('+arg(o.id)+')'): '')+btn(o.active===false?'Activar':'Desactivar','edDeliveryOriginToggle('+arg(o.id)+')')+'</div></details></article>';
+  return '<article class="edWarehouseCard"><div class="edCardHeading"><div><strong>'+esc(edWarehouseLabel(o))+' · '+esc(o.name)+'</strong><div class="edMeta">'+esc([o.address,o.municipality,'La Habana'].filter(Boolean).join(' · '))+'</div><div class="edMeta">Ubicación: '+(Number.isFinite(o.lat)&&Number.isFinite(o.lng)?esc(o.lat+', '+o.lng):'pendiente')+(supplier?' · '+esc(supplier.name):'')+'</div></div><span class="edState '+(o.active===false?'isOff':'isOn')+'">'+stateText+'</span></div>'+(o.type==='proveedor'?'<p class="edMeta">'+(o.defaultForSupplier===true?'Almacén predeterminado · ':'')+n+' producto(s) asociado(s)</p>':'<p class="edMeta">'+n+' producto(s) asociado(s)</p>')+(n?'<details class="edSubDetails"><summary>Productos y asignaciones ('+n+')</summary><fieldset id="edReassignProducts-'+esc(o.id)+'"'+(locked?' disabled':'')+'><legend>Productos asociados</legend>'+products.map(id=>'<label class="edCheckRow"><input type="checkbox" value="'+esc(id)+'" checked> '+esc(productName(id))+'</label>').join('')+'</fieldset><div class="edActions"><label class="edSelectLabel">Reasignar a<select id="edReassignTarget-'+esc(o.id)+'"><option value="">Selecciona almacén compatible</option>'+items.filter(x=>x.id!==o.id&&x.active!==false&&x.type===o.type&&(o.type==='propio'||x.supplierId===o.supplierId&&supplierById(o.supplierId)?.active!==false)).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label>'+btn('Reasignar seleccionados','edDeliveryReassignWarehouse('+arg(o.id)+')')+btn('Desvincular seleccionados','edDeliveryUnlinkWarehouseProducts('+arg(o.id)+')')+'</div></details>':'')+'<details class="edSubDetails"><summary>Acciones del almacén</summary><div class="edActions">'+btn('Editar','edDeliveryOriginEdit('+arg(o.id)+')')+(o.type==='proveedor'?btn(o.defaultForSupplier===true?'Predeterminado':'Hacer predeterminado','edDeliveryOriginSetDefault('+arg(o.id)+')'): '')+btn(o.active===false?'Activar':'Desactivar','edDeliveryOriginToggle('+arg(o.id)+')')+'</div></details></article>';
  };
  const supplierCards=suppliers.map(s=>{
   const warehouses=supplierWarehouses(s.id);
