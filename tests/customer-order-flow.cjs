@@ -5,7 +5,7 @@ const source=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>
 function extract(start,end){const a=source.indexOf(start);assert(a>=0,start);const b=source.indexOf(end,a+start.length);assert(b>a,end);return source.slice(a,b);}
 const code=[
  extract('async function edOfficialOrderPreview(','async function edConfirmSimulatedCheckout('),
- extract('function edHavanaStreet(','function edNeighborhoodInput('),
+ extract('function edHavanaStreet(','function edProvinceMunicipalityFields('),
  extract('async function edOfficialRecipientSave(){','function edValidCustomerName('),
  extract('async function edRestoreCustomerSession(){','async function edCustomerLogout(){')
 ].join('\n');
