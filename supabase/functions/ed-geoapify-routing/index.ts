@@ -111,6 +111,15 @@ Deno.serve(async (req: Request) => {
   } catch { return reply(400, pending("INVALID_BODY"), cors); }
   let input: any;
   try { input = JSON.parse(raw); } catch { return reply(400, pending("INVALID_JSON"), cors); }
+  if (input?.purpose === "manager-warehouses") {
+    const session = await db.rpc("ed_gestor_sesion_privada", { p_token_hash: await sha256(bearer), p_revocar: false });
+    if (session.error || !session.data?.numero) return reply(401, pending("MANAGER_SESSION_INVALID"), cors);
+    const limit = await db.rpc("ed_cliente_limite_privado", { p_clave: "gestor-almacenes:" + await sha256(bearer), p_max: 30, p_ventana_seg: 60 });
+    if (limit.error || limit.data !== true) return reply(429, pending("MANAGER_QUOTE_RATE_LIMIT"), cors);
+    const list = await db.from("ed_delivery_warehouses").select("warehouse_number,latitude,longitude").eq("active", true).order("warehouse_number");
+    if (list.error || !Array.isArray(list.data)) return reply(503, pending("WAREHOUSES_UNAVAILABLE"), cors);
+    return reply(200, { warehouses: list.data.filter(w => w.warehouse_number && w.latitude != null && w.longitude != null && inBounds(Number(w.latitude), Number(w.longitude))).map(w => ({ number: Number(w.warehouse_number) })) }, cors);
+  }
   const managerQuote = input?.purpose === "manager-quote";
   const managerAddressQuote = managerQuote && input?.productIds === undefined && input?.assignments === undefined;
   const destination = input?.destination;
@@ -177,12 +186,15 @@ Deno.serve(async (req: Request) => {
   }
   if (managerAddressQuote) {
     // General estimates use the configured main warehouse, without product associations.
-    const main = await db.from("ed_delivery_warehouses")
-      .select("id,name,latitude,longitude").eq("name", "Almacén Principal").eq("active", true).limit(2);
+    const number = input?.warehouseNumber;
+    if (number !== undefined && (!Number.isSafeInteger(number) || number < 1)) return reply(400, pending("INVALID_WAREHOUSE"), cors);
+    let query = db.from("ed_delivery_warehouses").select("id,name,warehouse_number,latitude,longitude").eq("active", true);
+    query = number === undefined ? query.eq("name", "Almacén Principal") : query.eq("warehouse_number", number);
+    const main = await query.limit(2);
     if (main.error || !Array.isArray(main.data) || main.data.length !== 1) return reply(409, pending("MAIN_WAREHOUSE_NOT_VERIFIED"), cors);
     const w = main.data[0];
     if (!w.id || w.latitude == null || w.longitude == null || !inBounds(Number(w.latitude), Number(w.longitude))) return reply(409, pending("MAIN_WAREHOUSE_NOT_VERIFIED"), cors);
-    origins.set(w.id, { id: w.id, name: w.name, lat: Number(w.latitude), lon: Number(w.longitude) });
+    origins.set(w.id, { id: w.id, name: "Almacén N.º " + w.warehouse_number, lat: Number(w.latitude), lon: Number(w.longitude) });
   } else if (resolveByProduct) {
     for (const productId of productIds as string[]) {
       const resolved = await db.rpc("ed_geoapify_route_origins_for_product", { p_product_id: productId });
@@ -205,6 +217,14 @@ Deno.serve(async (req: Request) => {
     }
   }
   if (origins.size < 1 || origins.size > 10) return reply(400, pending("TOO_MANY_ORIGINS"), cors);
+  // Display only permanent warehouse numbers in route results.
+  const numbers = await db.from("ed_delivery_warehouses").select("id,warehouse_number").in("id", [...origins.keys()]);
+  if (numbers.error || !Array.isArray(numbers.data) || numbers.data.length !== origins.size) return reply(503, pending("WAREHOUSES_UNAVAILABLE"), cors);
+  for (const row of numbers.data) {
+    const origin = origins.get(row.id);
+    if (!origin || !row.warehouse_number) return reply(503, pending("WAREHOUSES_UNAVAILABLE"), cors);
+    origin.name = "Almacén N.º " + row.warehouse_number;
+  }
 
   const savedAddress = managerQuote
     ? { error: false, data: { id: null, latitud: null, longitud: null, geocodificacion_precision: null, geocodificacion_direccion: null } }
