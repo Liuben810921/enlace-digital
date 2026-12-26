@@ -13,19 +13,11 @@ export function deliveryCache(db, secret) {
     return Array.from(new Uint8Array(signature), v => v.toString(16).padStart(2,"0")).join("");
   }
   async function placeKey(dest) {
-    // Keep house markers, street suffixes, apartment numbers and cross streets distinct.
+    // Cache identity is the exact address and municipality. Barrio is only a
+    // customer-provided reference and must not change geocoding or route reuse.
     const text = dest.address.normalize("NFC").toLowerCase().trim()
       .replace(/\s+/g, " ").replace(/\s*#\s*/g, "#").replace(/\s*,\s*/g, ",");
-    return digest(["havana-text-v1", municipalName(dest.municipality), normalizedPlaceName(dest.neighborhood), text]);
-  }
-  async function legacyPlaceKey(dest) {
-    // Before barrios became selectable, confirmed addresses were cached with
-    // an empty neighborhood. Keep that exact-address cache reusable so adding
-    // a barrio in the UI does not force a previously verified address through
-    // geocoding again.
-    const text = dest.address.normalize("NFC").toLowerCase().trim()
-      .replace(/\s+/g, " ").replace(/\s*#\s*/g, "#").replace(/\s*,\s*/g, ",");
-    return digest(["havana-text-v1", municipalName(dest.municipality), "", text]);
+    return digest(["havana-text-v2", municipalName(dest.municipality), text]);
   }
   async function store(table, rows) {
     // Immutable entries. A concurrent insertion of the same key is harmless.
@@ -34,23 +26,13 @@ export function deliveryCache(db, secret) {
     if (error) console.warn("Delivery cache write unavailable", table);
   }
   async function getPlace(dest) {
-    const lookup = async key => db.from(places).select("lat,lon,precision_type")
-      .eq("cache_key",key).maybeSingle();
-    let {data,error} = await lookup(await placeKey(dest));
-    if (!error && !data && dest.neighborhood) {
-      const legacy = await lookup(await legacyPlaceKey(dest));
-      data = legacy.data;
-      error = legacy.error;
-      // A neighborhood-free legacy entry is reused only for an exact building
-      // match. A street-centre entry could refer to another area with the same
-      // road name and must be geocoded with the selected barrio context.
-      if (data && data.precision_type !== "address") data = null;
-    }
+    const {data,error} = await db.from(places).select("lat,lon,precision_type")
+      .eq("cache_key",await placeKey(dest)).maybeSingle();
     if (error) console.warn("Delivery place cache unavailable");
     if (error || !data || !["address","street"].includes(data.precision_type) ||
         !withinMunicipality(dest.municipality,data.lat,data.lon)) return null;
     return {lat:data.lat,lon:data.lon,precision:data.precision_type,
-      formatted:[dest.address,dest.neighborhood,dest.municipality,"La Habana"].filter(Boolean).join(", ")};
+      formatted:[dest.address,dest.municipality,"La Habana"].filter(Boolean).join(", ")};
   }
   async function savePlace(dest,lat,lon,precision) {
     // Never promote a user-supplied coordinate into a shared address.
