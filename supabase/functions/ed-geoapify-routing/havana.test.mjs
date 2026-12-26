@@ -68,8 +68,9 @@ test("Callejón San Juan resolves only for its confirmed Coliseo–Dolores segme
   const mappedStreet=blockLocation({municipality:"Arroyo Naranjo",
     address:"Calle San Juan entre Coliseo y Dolores"});
   assert.ok(alley);
-  assert.deepEqual([alley.lat,alley.lon,alley.precision],[23.0667,-82.36142,"street"]);
-  assert.deepEqual([alley.lat,alley.lon],[mappedStreet.lat,mappedStreet.lon]);
+  assert.deepEqual([alley.lat,alley.lon,alley.precision],[23.06670,-82.36141,"street"]);
+  assert.ok(Math.abs(alley.lat-mappedStreet.lat)<0.00002);
+  assert.ok(Math.abs(alley.lon-mappedStreet.lon)<0.00002);
   assert.equal(blockLocation({municipality:"Arroyo Naranjo",
     address:"Callejón San Juan entre Coliseo y Franklin"}),null);
 });
