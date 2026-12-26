@@ -134,7 +134,7 @@ Deno.serve(async (req: Request) => {
   const neighborhood = typeof destination?.neighborhood === "string" ? destination.neighborhood.trim() : "";
   const references = typeof destination?.references === "string" ? destination.references.trim() : "";
   const streetAddress = typeof destination?.address === "string" ? destination.address.trim() : "";
-  const routeAddress = [neighborhood, streetAddress, references].filter(Boolean).join(", ");
+  const routeAddress = [streetAddress, references].filter(Boolean).join(", ");
   const normalizedDestination = destination && typeof destination === "object" ? {
     ...destination, address: streetAddress, neighborhood, references
   } : null;
