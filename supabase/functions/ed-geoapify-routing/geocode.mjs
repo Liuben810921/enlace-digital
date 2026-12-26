@@ -2,14 +2,14 @@ import { isGeocodedPlaceUsable, parseStreet, normalizedPlaceName, streetKey } fr
 export { localDestination as blockLocation } from "./place-validation.mjs";
 
 function queries(destination, parsed) {
-  const {municipality, neighborhood, address} = destination;
+  const {municipality, address} = destination;
   const {street, house} = parsed;
   const text = (...parts) => [...parts.filter(Boolean), "La Habana", "Cuba"].join(", ");
   const list = [];
   if (house && street) list.push({street, housenumber:house, city:"Havana", state:"La Habana", country:"Cuba"});
-  list.push({text:text(address, neighborhood, municipality)});
+  list.push({text:text(address, municipality)});
   if (street) {
-    list.push({text:text(street, neighborhood, municipality), type:"street"});
+    list.push({text:text(street, municipality), type:"street"});
     list.push({text:text(street, municipality), type:"street"});
     list.push({text:text(street), type:"street"});
   }
