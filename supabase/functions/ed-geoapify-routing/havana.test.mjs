@@ -74,6 +74,20 @@ test("Callejón San Juan resolves only for its confirmed Coliseo–Dolores segme
   assert.equal(blockLocation({municipality:"Arroyo Naranjo",
     address:"Callejón San Juan entre Coliseo y Franklin"}),null);
 });
+test("verified street points are written to the shared address cache",async()=>{
+  const rows=[];
+  const db={from(table){assert.equal(table,"ed_delivery_place_cache");return {
+    async upsert(entries,options){assert.equal(options.onConflict,"cache_key");rows.push(...entries);}
+  };}};
+  const cache=deliveryCache(db,"test-secret");
+  await cache.savePlace({municipality:"Arroyo Naranjo",neighborhood:"Arroyo Apolo",
+    address:"Callejón San Juan #7b entre Coliseo y Dolores"},23.06670,-82.36141,"street");
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].lat,23.06670);
+  assert.equal(rows[0].lon,-82.36141);
+  assert.equal(rows[0].precision_type,"street");
+  assert.match(rows[0].cache_key,/^[a-f0-9]{64}$/);
+});
 test("a municipality repeated at the end of the address is stripped before routing",()=>{
   const address="Calle Cortina edificio 573 apto 4 entre Ave Acosta y O' Farril. Diez de Octubre";
   const cleaned=stripMunicipalitySuffix(address,"Diez de Octubre");
