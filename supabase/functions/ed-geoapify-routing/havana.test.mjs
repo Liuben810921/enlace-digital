@@ -239,6 +239,23 @@ test("customer's own cached route and another customer's shared route work with 
   for(const id of [1,2])assert.deepEqual((await s.request(id,vedado)).routes,first.routes);
   assert.deepEqual(s.calls,{search:0,route:1,credits:1});
 });
+test("a barrio selection reuses only an exact legacy building cache",async()=>{
+  const point=blockLocation({municipality:"Diez de Octubre",address:"Acosta y Juan Delgado"});
+  for(const precision of ["address","street"]){
+    let lookupCount=0;
+    const db={from(){
+      const query={select(){return query;},eq(){return query;},async maybeSingle(){
+        lookupCount++;
+        return lookupCount===1?{data:null,error:null}:{data:{lat:point.lat,lon:point.lon,precision_type:precision},error:null};
+      }};
+      return query;
+    }};
+    const cache=deliveryCache(db,"test-secret");
+    const found=await cache.getPlace({municipality:"Diez de Octubre",neighborhood:"Mónaco",address:"Calle Cortina edificio 573 apto 4 entre Ave A y B"});
+    assert.equal(lookupCount,2);
+    assert.equal(found?.precision,precision==="address"?"address":undefined);
+  }
+});
 test("missing session, missing warehouse, outside Havana and duplicate products never reach maps",async()=>{
   const s=shop(),origin="https://liuben810921.github.io";
   const preflight=await s.handler(new Request("https://example.invalid",{method:"OPTIONS",headers:{origin}}));
