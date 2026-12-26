@@ -109,7 +109,7 @@ test('lists all 15 municipalities and keeps short Havana intersections usable wi
   assert.equal(s.ctx.edHavanaStreet('La Habana','23 y L'),'Calle 23 y L');
 });
 
-test('the same crossing in two barrios keeps separate choices and the correct map points',async()=>{
+test('the same crossing in different barrios never changes the route lookup',async()=>{
   const s=shop(),m='Boyeros',address='Calle 1 y 2';
   const row={provincia:'La Habana',municipio:m,direccion:address,nombre_receptor:base.nombre};
   Object.assign(s.ctx.edCustomerProfile,{municipio:m,barrio:'Calabazar',direccion_habitual:address});
@@ -123,6 +123,6 @@ test('the same crossing in two barrios keeps separate choices and the correct ma
   await s.start('self');await s.start('location:3');
   const {localDestination}=await import('../supabase/functions/ed-geoapify-routing/place-validation.mjs');
   const [a,b]=s.requests.map(r=>localDestination(r.destination));
-  assert.ok(a&&b&&Math.abs(a.lat-b.lat)>0.04);
-  assert.equal(localDestination({municipality:m,address}),null);
+  assert.equal(a,b,'barrio must not alter the address-only location');
+  assert.equal(localDestination({municipality:m,address}),a);
 });
