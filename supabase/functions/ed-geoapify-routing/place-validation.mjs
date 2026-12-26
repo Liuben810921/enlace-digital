@@ -127,11 +127,11 @@ export function stripMunicipalitySuffix(address, municipality) {
   const raw = String(address ?? "").trim();
   const suffix = String(municipality ?? "").trim();
   if (!raw || !suffix) return raw;
-  const tail = raw.replace(/[.,;]+\\s*$/, "").trimEnd();
+  const tail = raw.replace(/[.,;]+\s*$/, "").trimEnd();
   const candidate = tail.slice(-suffix.length);
-  const normalize = value => String(value).normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  const normalize = value => String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (normalize(candidate) !== normalize(suffix)) return tail;
   const prefix = tail.slice(0, -suffix.length);
-  if (!/[\\s,]$/.test(prefix)) return tail;
-  return prefix.replace(/[\\s,]+$/, "").trim();
+  if (!/[\s,]$/.test(prefix)) return tail;
+  return prefix.replace(/[\s,]+$/, "").trim();
 }
