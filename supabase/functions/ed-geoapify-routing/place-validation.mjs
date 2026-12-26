@@ -104,6 +104,8 @@ export function localDestination(destination) {
   if (municipality === "Arroyo Naranjo" && key === "callejon san juan" &&
       cross.length === 2 && cross.includes("coliseo") && cross.includes("dolores")) {
     key = "san juan";
+    const mapped = area.points["san juan/coliseo/dolores"];
+    if (Array.isArray(mapped)) return {lat:23.06670,lon:-82.36141,formatted:"Callejón San Juan entre Coliseo y Dolores, Arroyo Naranjo, La Habana",precision:"street"};
   }
   if (!key || cross.some(x => !x || x === key) || new Set(cross).size !== cross.length) return null;
   const read = k => lookup(area, k, "");
