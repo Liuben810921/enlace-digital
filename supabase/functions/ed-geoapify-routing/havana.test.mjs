@@ -170,7 +170,7 @@ function shop(options={}){
     return Response.json({results:provider});
   };
   runInNewContext(code,{createClient:()=>db,Deno:{env:{get:()=> "offline"},serve:fn=>{handler=fn}},
-    normalizedPlaceName,municipalName,withinMunicipality,parseStreet,deliveryCache,
+    normalizedPlaceName,municipalName,withinMunicipality,parseStreet,stripMunicipalitySuffix,deliveryCache,
     geocode:(dest,key)=>geocode(dest,key,fetch),blockLocation,URL,Request,Response,Headers,AbortSignal,TextEncoder,crypto,fetch,console});
   async function request(id,dest,selection={productIds:["11"]}){
     user=id;
