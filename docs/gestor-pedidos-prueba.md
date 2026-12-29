@@ -6,7 +6,7 @@ El identificador de idempotencia evita duplicados al reintentar. La cuenta del c
 
 ## SQL aplicado en Supabase
 
-Migraciones registradas como gestor_crear_pedido_prueba y gestor_buscar_cliente.
+Migraciones registradas como gestor_crear_pedido_prueba, gestor_buscar_cliente y gestor_validar_precio_revisado.
 
 ```sql
 
@@ -46,6 +46,8 @@ begin
   seen:=array_append(seen,pid||':'||color);
   select * into prod from public.productos where id=pid::bigint for share;
   if not found or not prod.disponible or prod.archivado or prod.precio_usd<=0 then raise exception 'Producto no disponible'; end if;
+  if coalesce(line->>'price','') !~ '^[0-9]+(\.[0-9]+)?$' then raise exception 'Precio de revision invalido'; end if;
+  if (line->>'price')::numeric<>prod.precio_usd then raise exception 'Precio cambiado'; end if;
   if jsonb_typeof(prod.variantes_color)='array' and jsonb_array_length(prod.variantes_color)>0 then
    select value into variant from jsonb_array_elements(prod.variantes_color) where value->>'name'=color limit 1;
    if not found then raise exception 'Selecciona un color valido'; end if;
