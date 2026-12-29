@@ -1580,7 +1580,7 @@ function edManagerOrderReviewScreen(){
  '<p><strong>Recibe:</strong> '+esc(d.other?d.recipientName:d.buyerName)+' · '+esc(d.other?d.deliveryPhone:d.buyerPhone)+'</p>'+
  '<p><strong>Entrega:</strong> '+esc([d.address,d.neighborhood,d.municipality,d.province].filter(Boolean).join(', '))+'</p>'+
  d.items.map((l,i)=>'<div class="row"><span>'+esc(products[i]?.name||'Producto')+' '+esc(l.color)+' × '+l.qty+'</span><strong>'+esc(edManagerUsd(Number(products[i]?.price||0)*l.qty))+'</strong></div>').join('')+
- '<p><strong>Productos: '+esc(edManagerUsd(total))+'</strong></p><p>Distancia aproximada: '+km+' km</p>'+
+ '<p><strong>Importe total: '+esc(edManagerUsd(total))+'</strong></p><p>Distancia aproximada: '+km+' km</p>'+
  '<p>Mensajería cliente: '+(free?'Gratis':quote.status==='CALCULATED'?esc(quote.customerShippingCUP)+' CUP':'Pendiente de revisión de tarifa')+'</p>'+
  '<p class="note">El pedido quedará confirmado y asociado a tu gestor. La venta se valida después en Administración.</p>'+
  '<p id="edMoSubmitStatus" role="status"></p><button class="primary" id="edMoSubmit" style="width:100%" onclick="edManagerOrderSubmit()">Confirmar pedido de prueba</button>'+
