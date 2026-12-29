@@ -1551,7 +1551,7 @@ async function edManagerOrderLookup(){
 async function edManagerOrderReview(){
  const d=edManagerOrderCapture();if(!d)return;
  const out=document.getElementById('edMoLookupStatus'),button=document.querySelector('#edMoForm button[type=submit]');
- const destination={province:d.province,municipality:d.municipality,neighborhood:d.neighborhood,address:d.address,references:d.references};
+ const destination={province:d.province,municipality:d.municipality,neighborhood:d.neighborhood,address:d.address,references:d.references,customerPhone:d.buyerPhone};
  if(!d.buyerName||!d.buyerPhone||!d.municipality||d.address.length<8||(d.other&&(!d.recipientName||!d.deliveryPhone))){out.textContent='Completa los datos obligatorios.';return}
  button.disabled=true;out.textContent='Calculando la ruta de entrega…';
  try{
