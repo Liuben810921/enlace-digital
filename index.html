@@ -1243,20 +1243,20 @@ async function edManagerRequest(action,data={},authToken=''){
  const headers={'Content-Type':'application/json'};if(authToken)headers.Authorization='Bearer '+authToken;
  const res=await fetch(ED_MANAGER_AUTH_URL,{method:'POST',headers,body:JSON.stringify({action,...data}),cache:'no-store'});
  let json={};try{json=await res.json()}catch{}
- if(!res.ok)throw Error(json.error||'No se pudo completar la operación.');return json;
+ if(!res.ok){const error=Error(json.error||'No se pudo completar la operación.');error.status=res.status;throw error}return json;
 }
 function edManagerStore(token,expiresIn){
  edManagerSession={token,expires_at:Date.now()+Number(expiresIn||2592000)*1000};
  localStorage.setItem(ED_MANAGER_SESSION_KEY,JSON.stringify(edManagerSession));
 }
-function edManagerClear(){edManagerSession=null;edManagerProfile=null;localStorage.removeItem(ED_MANAGER_SESSION_KEY)}
+function edManagerClear(){edManagerOrderDraft=null;edManagerSession=null;edManagerProfile=null;localStorage.removeItem(ED_MANAGER_SESSION_KEY)}
 async function edManagerRestoreSession(){
  try{const saved=JSON.parse(localStorage.getItem(ED_MANAGER_SESSION_KEY)||'null');if(!saved?.token||saved.expires_at<=Date.now()){edManagerClear();return}
   edManagerSession=saved;const r=await edManagerRequest('profile',{token:saved.token});edManagerProfile=r.gestor;
  }catch(e){edManagerClear()}
 }
 async function edManagerLogout(){
- const token=edManagerSession?.token;edManagerClear();if(token)try{await edManagerRequest('logout',{token})}catch(e){}closeModal();
+ const token=edManagerSession?.token;edManagerOrderDraft=null;edManagerClear();if(token)try{await edManagerRequest('logout',{token})}catch(e){}closeModal();
 }
 async function edOpenManagerAccess(){
  if(edManagerSession?.token&&edManagerSession.expires_at>Date.now()){
@@ -1309,6 +1309,7 @@ async function edManagerActivate(){
 }
 const edManagerSections=[
  {id:'mensajeria',title:'Cotizar mensajería',description:'Calcula el costo de entrega por dirección.',icon:'truck'},
+ {id:'crear-pedido',title:'Crear pedido',description:'Busca productos y registra un pedido para tu cliente.',icon:'box'},
  {id:'ranking',title:'Mi ranking',description:'Consulta tu posición global y mensual.',icon:'award'},
  {id:'ventas',title:'Mis ventas',description:'Consulta tus ventas confirmadas.',icon:'chart'},
  {id:'pedidos',title:'Mis pedidos',description:'Consulta los pedidos vinculados a tu gestión.',icon:'box'},
@@ -1349,6 +1350,7 @@ function edManagerMetricHtml(g){
 async function edManagerOpenSection(id){
  if(!edManagerProfile||!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
  if(id==='mensajeria')return edManagerQuoteScreen();
+ if(id==='crear-pedido')return edManagerOrderStart();
  const section=edManagerSections.find(s=>s.id===id);if(!section)return edManagerPortal();
  const back='<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>';
  modal('<h2>'+esc(section.title)+'</h2><div id="edManagerSectionBody" role="status">Cargando información…</div>'+back);
@@ -1370,6 +1372,186 @@ function edManagerOrdersRender(host,r){
 async function edManagerOrdersPage(offset){
  const host=document.getElementById('edManagerSectionBody');if(!host)return;host.textContent='Cargando pedidos…';
  try{const r=await edManagerDashboardLoad(offset);if(host.isConnected)edManagerOrdersRender(host,r)}catch(e){if(host.isConnected)host.textContent=e.message}
+}
+
+let edManagerOrderDraft=null;
+function edManagerOrderNew(){
+ return {items:[],buyerName:'',buyerPhone:'',recipientName:'',deliveryPhone:'',other:false,province:'La Habana',municipality:'',neighborhood:'',address:'',references:'',paymentMethod:'usd',key:crypto.randomUUID(),pending:null};
+}
+async function edManagerOrderStart(){
+ if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
+ if(!edManagerOrderDraft){
+  const storageKey='ed_manager_pending_order_'+edManagerProfile.numero;
+  const key=sessionStorage.getItem(storageKey);
+  if(key){
+   modal('<h2>Verificando pedido anterior</h2><p>Consultando el estado del último envío…</p>');
+   try{
+    const r=await edManagerRequest('order-status',{token:edManagerSession.token,key});
+    if(r.order){sessionStorage.removeItem(storageKey);return edManagerOrderSuccess(r.order)}
+    edManagerOrderDraft=edManagerOrderNew();edManagerOrderDraft.key=key;
+   }catch(e){return modal('<h2>No se pudo verificar el pedido</h2><p class="alert">'+esc(e.message)+'</p><button class="primary" onclick="edManagerOrderStart()">Reintentar</button>')}
+  }else edManagerOrderDraft=edManagerOrderNew();
+ }
+ if(edManagerOrderDraft.pending)return edManagerOrderReviewPending();
+ edManagerOrderCatalog();
+}
+function edManagerOrderProduct(id){return state.products.find(p=>String(p.id)===String(id))}
+function edManagerOrderCatalog(){
+ const d=edManagerOrderDraft;if(!d)return edManagerOrderStart();
+ modal('<h2>Crear pedido · Productos</h2><p class="note">Busca productos del catálogo y añádelos al pedido del cliente.</p>'+
+ '<div class="field"><label for="edMoSearch">Buscar producto</label><input id="edMoSearch" type="search" placeholder="Marca, modelo o departamento" oninput="edManagerOrderResults()"></div>'+
+ '<div id="edMoResults"></div><h3>Productos seleccionados</h3><div id="edMoLines"></div>'+
+ '<button class="primary" style="width:100%;margin-top:12px" onclick="edManagerOrderCustomer()">Continuar con el cliente</button>'+
+ '<button class="secondary" style="width:100%;margin-top:8px" onclick="edManagerOrderExit()">Volver al panel</button>');
+ edManagerOrderResults();edManagerOrderLines();
+}
+function edManagerOrderResults(){
+ const host=document.getElementById('edMoResults');if(!host)return;
+ const q=(document.getElementById('edMoSearch')?.value||'').trim().toLocaleLowerCase('es');
+ const list=state.products.filter(p=>isAvailable(p)&&(!q||[p.name,p.marca,p.modelo,p.cat,p.category,p.categoria].filter(Boolean).join(' ').toLocaleLowerCase('es').includes(q)));
+ host.innerHTML='<p class="note">'+list.length+' resultado(s)'+(list.length>25?' · Se muestran los primeros 25. Afina la búsqueda.':'')+'</p>'+
+ list.slice(0,25).map((p,i)=>'<div class="panel" style="margin:8px 0"><strong>'+esc(p.name)+'</strong><p>'+esc(edManagerUsd(p.price))+'</p>'+
+ ((p.colors||[]).length?'<select data-mo-color aria-label="Color">'+p.colors.filter(c=>canOrder(p,1,c.name)).map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+'</option>').join('')+'</select>':'')+
+ '<button type="button" class="secondary" data-mo-id="'+esc(String(p.id))+'" onclick="edManagerOrderAdd(this)">Añadir</button></div>').join('');
+}
+function edManagerOrderAdd(button){
+ const d=edManagerOrderDraft,p=edManagerOrderProduct(button.dataset.moId),color=button.parentElement.querySelector('[data-mo-color]')?.value||'';
+ if(!d||!p)return;
+ const line=d.items.find(x=>String(x.id)===String(p.id)&&x.color===color);
+ if(!line&&d.items.length>=20)return alert('El máximo es de 20 líneas.');
+ if(!canOrder(p,(line?.qty||0)+1,color)||(line?.qty||0)>=100)return alert('Cantidad no disponible.');
+ if(line)line.qty++;else d.items.push({id:String(p.id),color,qty:1});edManagerOrderLines();
+}
+function edManagerOrderChange(index,delta){
+ const d=edManagerOrderDraft,l=d?.items[index];if(!l)return;
+ if(delta===0||l.qty+delta<1)d.items.splice(index,1);
+ else if(l.qty+delta<=100&&canOrder(edManagerOrderProduct(l.id),l.qty+delta,l.color))l.qty+=delta;
+ else return alert('Cantidad no disponible.');
+ edManagerOrderLines();
+}
+function edManagerOrderLines(){
+ const host=document.getElementById('edMoLines'),d=edManagerOrderDraft;if(!host||!d)return;
+ let total=0;
+ host.innerHTML=d.items.map((l,i)=>{const p=edManagerOrderProduct(l.id);total+=Number(p?.price||0)*l.qty;
+ return '<div class="panel" style="margin:8px 0"><strong>'+esc(p?.name||'Producto no disponible')+'</strong> '+esc(l.color)+' · '+l.qty+
+ ' <button class="secondary" onclick="edManagerOrderChange('+i+',-1)">−</button> <button class="secondary" onclick="edManagerOrderChange('+i+',1)">+</button> <button class="secondary" onclick="edManagerOrderChange('+i+',0)">Quitar</button></div>'}).join('')+
+ '<p><strong>Productos: '+esc(edManagerUsd(total))+'</strong></p>';
+}
+function edManagerOrderExit(){edManagerPortal()}
+function edManagerOrderCustomer(){
+ const d=edManagerOrderDraft;if(!d?.items.length)return alert('Añade al menos un producto.');
+ const field=(label,id,value,type='text',extra='')=>'<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" type="'+type+'" value="'+esc(value||'')+'" '+extra+'></div>';
+ modal('<h2>Datos del cliente</h2><form id="edMoForm" onsubmit="event.preventDefault();edManagerOrderReview()">'+
+ field('Teléfono del cliente','edMoPhone',d.buyerPhone,'tel','required maxlength="24"')+
+ '<button type="button" class="secondary" onclick="edManagerOrderLookup()">Buscar cliente por teléfono</button><p id="edMoLookupStatus" class="note" role="status"></p>'+
+ field('Nombre del cliente','edMoName',d.buyerName,'text','required maxlength="150"')+
+ '<label><input id="edMoOther" type="checkbox" '+(d.other?'checked':'')+' onchange="edManagerOrderOther()"> Recibe otra persona</label>'+
+ '<div id="edMoOtherFields" '+(d.other?'':'hidden')+'>'+
+ field('Nombre del destinatario','edMoRecipient',d.recipientName,'text','maxlength="150"')+
+ field('Teléfono del destinatario','edMoDeliveryPhone',d.deliveryPhone,'tel','maxlength="24"')+'</div>'+
+ '<h3>Entrega</h3><div class="field"><label for="edMoMunicipality">Municipio de La Habana</label><select id="edMoMunicipality" required data-prefix="edMo" onchange="edUpdateNeighborhoodSuggestions(\'edMo\')"><option value="">Seleccionar municipio</option>'+
+ municipios.map(m=>'<option value="'+esc(m)+'" '+(m===d.municipality?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></div>'+
+ '<input type="hidden" id="edMoProvince" value="La Habana"><div class="field"><label>Barrio / reparto</label>'+edNeighborhoodInput('edMo',d.neighborhood)+'</div>'+
+ field('Calle, número y entrecalles','edMoAddress',d.address,'text','required minlength="8" maxlength="500"')+
+ field('Referencias (opcional)','edMoRefs',d.references,'text','maxlength="500"')+
+ '<div class="field"><label for="edMoPay">Método de pago previsto</label><select id="edMoPay">'+[['usd','Efectivo USD'],['cup','Efectivo CUP'],['zelle','Zelle']].map(([v,l])=>'<option value="'+v+'" '+(d.paymentMethod===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
+ '<button class="primary" type="submit" style="width:100%">Calcular entrega y revisar</button></form>'+
+ '<button class="secondary" style="width:100%;margin-top:8px" onclick="edManagerOrderBackProducts()">Volver a productos</button>');
+ edUpdateNeighborhoodSuggestions('edMo');edManagerOrderOther();
+}
+function edManagerOrderOther(){
+ const other=document.getElementById('edMoOther')?.checked,box=document.getElementById('edMoOtherFields');
+ if(box){box.hidden=!other;box.querySelectorAll('input').forEach(x=>x.required=!!other)}
+}
+function edManagerOrderCapture(){
+ const d=edManagerOrderDraft,v=id=>document.getElementById(id)?.value.trim()||'';
+ if(!d||!document.getElementById('edMoForm'))return d;
+ Object.assign(d,{buyerName:v('edMoName'),buyerPhone:v('edMoPhone'),other:!!document.getElementById('edMoOther')?.checked,
+ recipientName:v('edMoRecipient'),deliveryPhone:v('edMoDeliveryPhone'),municipality:v('edMoMunicipality'),
+ neighborhood:edNeighborhoodValue('edMo'),address:v('edMoAddress'),references:v('edMoRefs'),paymentMethod:v('edMoPay')});
+ return d;
+}
+function edManagerOrderBackProducts(){edManagerOrderCapture();edManagerOrderCatalog()}
+async function edManagerOrderLookup(){
+ const phone=document.getElementById('edMoPhone')?.value.trim(),out=document.getElementById('edMoLookupStatus');if(!phone||!out)return;
+ out.textContent='Buscando cliente…';
+ try{
+  const r=await edManagerRequest('customer-lookup',{token:edManagerSession.token,phone});
+  if(!out.isConnected||document.getElementById('edMoPhone')?.value.trim()!==phone)return;
+  if(!r.cliente){out.textContent='Cliente nuevo. Se registrará al confirmar el pedido.';return}
+  const c=r.cliente;out.innerHTML='Cliente encontrado · '+esc(c.nombre)+' <button type="button" class="secondary" id="edMoUseClient">Usar sus datos</button>';
+  document.getElementById('edMoUseClient').onclick=()=>{
+   document.getElementById('edMoName').value=c.nombre||'';
+   if(c.provincia==='La Habana'&&municipios.includes(c.municipio)){
+    document.getElementById('edMoMunicipality').value=c.municipio;
+    edNeighborhoodSet('edMo',c.barrio||'');edUpdateNeighborhoodSuggestions('edMo');
+    document.getElementById('edMoAddress').value=c.direccion||'';
+   }
+   out.textContent='Datos recuperados. Verifica la dirección de entrega.';
+  };
+ }catch(e){if(out.isConnected)out.textContent=e.message}
+}
+async function edManagerOrderReview(){
+ const d=edManagerOrderCapture();if(!d)return;
+ const out=document.getElementById('edMoLookupStatus'),button=document.querySelector('#edMoForm button[type=submit]');
+ const destination={province:d.province,municipality:d.municipality,neighborhood:d.neighborhood,address:d.address,references:d.references};
+ if(!d.buyerName||!d.buyerPhone||!d.municipality||d.address.length<8||(d.other&&(!d.recipientName||!d.deliveryPhone))){out.textContent='Completa los datos obligatorios.';return}
+ button.disabled=true;out.textContent='Calculando la ruta de entrega…';
+ try{
+  const fingerprint=JSON.stringify(d);
+  const ids=[...new Set(d.items.map(x=>String(x.id)))];
+  const routes=await window.EDMainRouteClient.calculate({token:edManagerSession.token,purpose:'manager-quote',destination,productIds:ids});
+  if(!out.isConnected)return;
+  if(JSON.stringify(edManagerOrderCapture())!==fingerprint){out.textContent='Los datos cambiaron. Calcula nuevamente.';return}
+  d.route=routes;edManagerOrderReviewScreen();
+ }catch(e){if(out.isConnected)out.textContent=e.message}finally{if(button.isConnected)button.disabled=false}
+}
+function edManagerOrderReviewScreen(){
+ const d=edManagerOrderDraft,products=d.items.map(x=>edManagerOrderProduct(x.id));
+ const total=d.items.reduce((n,l,i)=>n+Number(products[i]?.price||0)*l.qty,0);
+ const km=Math.round(Math.max(...d.route.routes.map(r=>r.km)));
+ const quote=edStagingDeliveryQuote(products,d.route.routes,{normalCupPerKm:200,specialCupPerKm:null});
+ const free=products.every(p=>p?.freeShipping===true);
+ modal('<h2>Revisar pedido</h2><p class="alert">Pedido de prueba. No se cobra ni se descuenta inventario.</p>'+
+ '<p><strong>Cliente:</strong> '+esc(d.buyerName)+' · '+esc(d.buyerPhone)+'</p>'+
+ '<p><strong>Recibe:</strong> '+esc(d.other?d.recipientName:d.buyerName)+' · '+esc(d.other?d.deliveryPhone:d.buyerPhone)+'</p>'+
+ '<p><strong>Entrega:</strong> '+esc([d.address,d.neighborhood,d.municipality,d.province].filter(Boolean).join(', '))+'</p>'+
+ d.items.map((l,i)=>'<div class="row"><span>'+esc(products[i]?.name||'Producto')+' '+esc(l.color)+' × '+l.qty+'</span><strong>'+esc(edManagerUsd(Number(products[i]?.price||0)*l.qty))+'</strong></div>').join('')+
+ '<p><strong>Productos: '+esc(edManagerUsd(total))+'</strong></p><p>Distancia aproximada: '+km+' km</p>'+
+ '<p>Mensajería cliente: '+(free?'Gratis':quote.status==='CALCULATED'?esc(quote.customerShippingCUP)+' CUP':'Pendiente de revisión de tarifa')+'</p>'+
+ '<p class="note">El pedido quedará confirmado y asociado a tu gestor. La venta se valida después en Administración.</p>'+
+ '<p id="edMoSubmitStatus" role="status"></p><button class="primary" id="edMoSubmit" style="width:100%" onclick="edManagerOrderSubmit()">Confirmar pedido de prueba</button>'+
+ '<button class="secondary" style="width:100%;margin-top:8px" onclick="edManagerOrderCustomer()">Editar datos</button>');
+}
+function edManagerOrderSuccess(order){
+ modal('<h2>Pedido confirmado</h2><p>Número: <strong>'+esc(order.code)+'</strong></p><p class="note">Ya aparece en Mis pedidos y en Administración. La venta queda pendiente de validación.</p>'+
+ '<button class="primary" style="width:100%" onclick="edManagerOpenSection(\'pedidos\')">Ver mis pedidos</button><button class="secondary" style="width:100%;margin-top:8px" onclick="edManagerPortal()">Volver al panel</button>');
+}
+function edManagerOrderReviewPending(){
+ modal('<h2>Pedido pendiente de respuesta</h2><p>Reintenta el envío del mismo pedido para evitar duplicados.</p><p id="edMoSubmitStatus" role="status"></p><button class="primary" id="edMoSubmit" onclick="edManagerOrderSubmit()">Reintentar</button>');
+}
+async function edManagerOrderSubmit(){
+ const d=edManagerOrderDraft,button=document.getElementById('edMoSubmit'),out=document.getElementById('edMoSubmitStatus');if(!d||!button)return;
+ if(!d.pending)d.pending={idempotencyKey:d.key,buyerName:d.buyerName,buyerPhone:d.buyerPhone,recipientName:d.other?d.recipientName:d.buyerName,
+ deliveryPhone:d.other?d.deliveryPhone:d.buyerPhone,province:d.province,municipality:d.municipality,neighborhood:d.neighborhood,
+ address:d.address,references:d.references,paymentMethod:d.paymentMethod,items:d.items.map(x=>({...x}))};
+ sessionStorage.setItem('ed_manager_pending_order_'+edManagerProfile.numero,d.key);
+ button.disabled=true;out.textContent='Guardando pedido…';
+ try{
+  const r=await edManagerRequest('order-create',{token:edManagerSession.token,order:d.pending});
+  sessionStorage.removeItem('ed_manager_pending_order_'+edManagerProfile.numero);
+  edManagerOrderDraft=null;return edManagerOrderSuccess(r.order);
+ }catch(e){
+  if(e.status>=400&&e.status<500&&e.status!==429){
+   sessionStorage.removeItem('ed_manager_pending_order_'+edManagerProfile.numero);d.pending=null;d.key=crypto.randomUUID();
+   if(out.isConnected){out.textContent=e.message;button.disabled=false;
+    const edit=document.createElement('button');edit.className='secondary';edit.textContent='Revisar datos';edit.onclick=edManagerOrderCustomer;button.parentElement.appendChild(edit);}
+   return;
+  }
+  if(out.isConnected){out.textContent=e.message+' Puedes reintentar el mismo pedido sin duplicarlo.';button.disabled=false;
+   const edit=button.parentElement.querySelector('button[onclick="edManagerOrderCustomer()"]');if(edit)edit.remove();
+  }
+ }
 }
 function edManagerQuoteScreen(){
  if(!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
