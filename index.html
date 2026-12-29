@@ -898,10 +898,10 @@ function edAdminSignupScreen(){modal(`<h2>Crear cuenta autorizada</h2><p class="
 
 function edLoginScreen(){modal('<h2>Administración ENLACE DIGITAL</h2><p class="note">Acceso seguro para administradores autorizados.</p><div class="field"><label>Correo electrónico</label><input id="ed-email" type="email" autocomplete="username" value="liubencorzo21@gmail.com"></div><div class="field"><label>Contraseña</label><input id="ed-password" type="password" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')edLogin()"></div><button id="ed-login-btn" class="primary" onclick="edLogin()">Entrar al administrador</button><button class="secondary" onclick="edAdminSignupScreen()">Crear cuenta autorizada</button>');}
 async function edOpenAdmin(){if(!edAdminAuthorized){try{if(edSession)edAdminAuthorized=await edVerify()}catch(e){edAdminAuthorized=false}if(!edAdminAuthorized){edLoginScreen();return}}showPage('admin')}
-function edLogout(){edSession=null;edAdminAuthorized=false;edAdminRole=null;edAdminDisplayName='';localStorage.removeItem(ED_AUTH_KEY);edIdentityRefresh();showPage('shop');edStatus('Sesión cerrada')}
+function edLogout(){edSession=null;edAdminAuthorized=false;edAdminRole=null;edAdminDisplayName='';localStorage.removeItem(ED_AUTH_KEY);edIdentitySyncCart();edIdentityRefresh();showPage('shop');edStatus('Sesión cerrada')}
 async function edLoadCategories(){const rows=await edApi('/rest/v1/departamentos_config?select=categories,category_icons,category_images,category_visibility,hero_settings&id=eq.1',{headers:edHeaders()});if(!rows.length||!Array.isArray(rows[0].categories))throw Error('No se encontraron departamentos en Supabase');state.categories=rows[0].categories;state.categoryIcons=rows[0].category_icons||{};state.categoryImages=rows[0].category_images||{};state.categoryVisibility=rows[0].category_visibility||{};state.heroSettings=rows[0].hero_settings||{};edLastCategories=JSON.stringify({categories:state.categories,icons:state.categoryIcons,images:state.categoryImages,visibility:state.categoryVisibility,hero:state.heroSettings});localStorage.setItem('enlace_demo_v1',JSON.stringify(state));renderShop();if(document.getElementById('admin')&&!document.getElementById('admin').classList.contains('hidden'))adminTab(activeTab)}
 function edQueueSave(){if(!edReady)return;const snapshot={categories:[...state.categories],icons:{...(state.categoryIcons||{})},images:{...(state.categoryImages||{})},visibility:{...(state.categoryVisibility||{})},hero:{...(state.heroSettings||{})}};const fingerprint=JSON.stringify(snapshot);if(fingerprint===edLastCategories)return;edLastCategories=fingerprint;if(!edAdminAuthorized){edStatus('Cambios locales sin sincronizar: inicia sesión de administrador',true);return}edStatus('Guardando departamentos…');edSaving=edSaving.catch(()=>{}).then(async()=>{try{const token=await edToken();await edApi('/rest/v1/departamentos_config?id=eq.1',{method:'PATCH',headers:{...edHeaders(token),'Prefer':'return=minimal'},body:JSON.stringify({categories:snapshot.categories,category_icons:snapshot.icons,category_images:snapshot.images,category_visibility:snapshot.visibility,updated_at:new Date().toISOString()})});edStatus('Departamentos guardados en Supabase');}catch(e){edStatus('Error al guardar: '+e.message,true);alert('No se guardaron los departamentos en Supabase: '+e.message)}})}
-async function edInit(){try{edSession=JSON.parse(localStorage.getItem(ED_AUTH_KEY)||'null')}catch{}try{await edLoadCategories()}catch(e){edStatus('Sin conexión con departamentos: '+e.message,true)}edReady=true;if(edSession){try{edAdminAuthorized=await edVerify()}catch{edAdminAuthorized=false}edIdentityRefresh()}try{await edLoadInventory()}catch(e){edInventoryLoaded=false;edStatus('Sin conexión con inventario: '+e.message,true);state.products=[];renderShop()}}
+async function edInit(){try{edSession=JSON.parse(localStorage.getItem(ED_AUTH_KEY)||'null')}catch{}try{await edLoadCategories()}catch(e){edStatus('Sin conexión con departamentos: '+e.message,true)}edReady=true;if(edSession){try{edAdminAuthorized=await edVerify()}catch{edAdminAuthorized=false}edIdentitySyncCart();edIdentityRefresh()}try{await edLoadInventory()}catch(e){edInventoryLoaded=false;edStatus('Sin conexión con inventario: '+e.message,true);state.products=[];renderShop()}}
 
 
 /* Inventario centralizado: Supabase es la fuente de verdad; no importar automáticamente datos locales de prueba. */
@@ -1230,7 +1230,7 @@ async function edCustomerRequest(action,data={}){
  if(!res.ok)throw Error(json.error||'No se pudo completar la operación.');
  return json;
 }
-function edUpdateAccountHead(){edIdentityRefresh()}
+function edUpdateAccountHead(){edIdentitySyncCart();edIdentityRefresh()}
 function edStoreCustomerSession(token,expiresIn){
  localStorage.setItem('ed_active_identity_v1','cliente');
  edCustomerSession={token,expires_at:Date.now()+expiresIn*1000};
@@ -1416,10 +1416,7 @@ function edSetShoppingMode(mode,remember=true){
  if(edInventoryLoaded){renderShop();renderFloatingCart()}
  return true;
 }
-function edManagerShoppingRestore(){
- if(!edManagerProfile||!edManagerSession?.token||edIdentityRole()!=='gestor')return;
- edSetShoppingMode('gestor',false);
-}
+function edManagerShoppingRestore(){edIdentitySyncCart()}
 function edBrowseShopFromManager(){
  const overlay=document.getElementById('overlay');
  if(overlay&&!overlay.classList.contains('hidden')){
@@ -5273,6 +5270,11 @@ function edIdentityRefresh(){
  label.textContent=role?'Bienvenido, '+name:'Mi cuenta';
  const roleLabel=document.getElementById('edIdentityRoleLabel');if(roleLabel){roleLabel.hidden=!role;roleLabel.textContent=role?({admin:'Administrador',gestor:'Gestor',cliente:'Cliente'})[role]:''}
  button.setAttribute('aria-label',role?'Mi cuenta · '+({admin:'Administrador',gestor:'Gestor',cliente:'Cliente'})[role]+' · '+name:'Mi cuenta');
+}
+function edIdentitySyncCart(){
+ const role=edIdentityRole();
+ const key=role==='gestor'?'enlace_cart_gestor_'+edManagerProfile.numero:ED_CART_STORAGE_KEY;
+ if(edCartStorageKey!==key)edSetShoppingMode(role==='gestor'?'gestor':'cliente',false);
 }
 function edIdentitySelect(role){
  try{localStorage.setItem('ed_active_identity_v1',role)}catch{}
