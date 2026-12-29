@@ -5252,14 +5252,15 @@ body:has(#overlay:not(.hidden) .detail-view[data-cart-added]) .float-cart-panel{
  }
 }
 </style><script>
+function edIdentitySessionValid(role){
+ if(role==='admin')return !!(edAdminAuthorized&&edSession);
+ if(role==='gestor')return !!(edManagerProfile&&edManagerSession?.token&&edManagerSession.expires_at>Date.now());
+ if(role==='cliente')return !!(edCustomerProfile&&edCustomerSession?.token&&edCustomerSession.expires_at>Date.now());
+ return false;
+}
 function edIdentityRole(){
- const valid={
-  admin:!!(edAdminAuthorized&&edSession),
-  gestor:!!(edManagerProfile&&edManagerSession?.token&&edManagerSession.expires_at>Date.now()),
-  cliente:!!(edCustomerProfile&&edCustomerSession?.token&&edCustomerSession.expires_at>Date.now())
- };
  let preferred='';try{preferred=localStorage.getItem('ed_active_identity_v1')||''}catch{}
- return valid[preferred]?preferred:(['gestor','admin','cliente'].find(r=>valid[r])||null);
+ return edIdentitySessionValid(preferred)?preferred:null;
 }
 function edIdentityName(role){
  return role==='admin'?(edAdminDisplayName||'Administrador'):role==='gestor'?(edManagerProfile?.nombre||'Gestor'):(edCustomerProfile?.nombre||'Cliente');
@@ -5284,7 +5285,7 @@ function edIdentitySelect(role){
 }
 function edIdentityMenu(){
  const role=edIdentityRole(),labels={cliente:'Cliente',gestor:'Gestor',admin:'Administración'};
- const options=Object.keys(labels).filter(r=>r!==role).map(r=>'<button class="secondary" type="button" onclick="edIdentityOpen(\''+r+'\')">'+esc(labels[r])+'</button>').join('');
+ const options=Object.keys(labels).filter(r=>r!==role).map(r=>'<button class="secondary" type="button" onclick="edIdentityOpen(\''+r+'\')">'+esc(edIdentitySessionValid(r)?'Continuar · '+labels[r]+' · '+edIdentityName(r):labels[r])+'</button>').join('');
  const current=role?'<p class="note">'+esc(labels[role])+' · '+esc(edIdentityName(role))+'</p><button class="primary" type="button" style="width:100%" onclick="edIdentityOpen(\''+role+'\')">Abrir mi cuenta</button><details style="margin-top:14px"><summary>Cambiar cuenta o acceso</summary><div class="ed-identity-options">'+options+'</div></details><button class="secondary" type="button" style="width:100%;margin-top:12px" onclick="edIdentityLogout()">Cerrar sesión</button>':
  '<p class="note">Selecciona cómo quieres acceder.</p><div class="ed-identity-options">'+options+'</div><button class="secondary" type="button" style="width:100%;margin-top:10px" onclick="officialCustomerSignup()">Crear cuenta de cliente</button>';
  modal('<h2>Mi cuenta</h2>'+current);
@@ -5298,9 +5299,10 @@ function edIdentityOpen(role){
 }
 function edIdentityLogout(){
  const role=edIdentityRole();
+ try{localStorage.setItem('ed_active_identity_v1','guest')}catch{}
  if(role==='admin'){edLogout();closeModal()}
  else if(role==='gestor')edManagerLogout();
  else if(role==='cliente')edCustomerLogout();
- edIdentityRefresh();
+ edIdentitySyncCart();edIdentityRefresh();
 }
 </script></body></html>
