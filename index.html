@@ -1311,6 +1311,7 @@ async function edManagerActivate(){
 const edManagerSections=[
  {id:'mensajeria',title:'Cotizar mensajería',description:'Calcula el costo de entrega por dirección.',icon:'truck'},
  {id:'crear-pedido',title:'Comprar como gestor',description:'Navega por el catálogo de la tienda y utiliza tu carrito.',icon:'box'},
+ {id:'clientes-buscar',title:'Buscar cliente',description:'Consulta un cliente registrado por su teléfono.',icon:'user'},
  {id:'ranking',title:'Mi ranking',description:'Consulta tu posición global y mensual.',icon:'award'},
  {id:'ventas',title:'Mis ventas',description:'Consulta tus ventas confirmadas.',icon:'chart'},
  {id:'pedidos',title:'Mis pedidos',description:'Consulta los pedidos vinculados a tu gestión.',icon:'box'},
@@ -1351,6 +1352,7 @@ function edManagerMetricHtml(g){
 }
 async function edManagerOpenSection(id){
  if(!edManagerProfile||!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
+ if(id==='clientes-buscar')return edManagerClientSearchScreen();
  if(id==='mensajeria')return edManagerQuoteScreen();
  if(id==='crear-pedido')return edManagerOrderStart();
  const section=edManagerSections.find(s=>s.id===id);if(!section)return edManagerPortal();
@@ -1365,6 +1367,37 @@ async function edManagerOpenSection(id){
   if(id==='perfil'){host.innerHTML='<div class="panel"><h3>'+esc(g.nombre)+'</h3><p>Gestor N.º '+esc(String(g.numero).padStart(4,'0'))+'</p><p>Teléfono: '+esc(g.telefono)+'</p><p>Inicio: '+esc(g.fecha_inicio||'Sin registrar')+'</p></div>';return}
   host.innerHTML=edManagerMetricHtml(g)+'<p class="note">Se incluyen ventas confirmadas asignadas a tu cuenta. El promedio usa únicamente meses completos.</p>';
  }catch(e){if(host?.isConnected)host.textContent=e.message||'No se pudo cargar la información.'}
+}
+function edManagerClientSearchScreen(){
+ if(!edManagerProfile||!edManagerSession?.token||edManagerSession.expires_at<=Date.now())return edManagerLoginScreen();
+ modal('<h2>Buscar cliente</h2><p class="note">Busca por el teléfono registrado. También puedes buscar al cliente al completar un pedido como gestor.</p>'+
+ '<form id="edManagerClientSearchForm"><div class="field"><label for="edManagerClientPhone">Teléfono del cliente</label><input id="edManagerClientPhone" type="tel" autocomplete="tel" required maxlength="24" placeholder="Ej. 53544655"></div>'+
+ '<button type="submit" class="primary" style="width:100%">Buscar cliente</button></form>'+
+ '<div id="edManagerClientResult" role="status" aria-live="polite" class="note"></div>'+
+ '<button type="button" class="secondary" style="width:100%;margin-top:12px" onclick="edManagerPortal()">Volver al panel</button>');
+ const form=document.getElementById('edManagerClientSearchForm'),input=document.getElementById('edManagerClientPhone'),out=document.getElementById('edManagerClientResult');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const phone=input.value.trim(),button=form.querySelector('button[type=submit]');
+  if(!phone)return;
+  button.disabled=true;out.textContent='Buscando cliente…';
+  try{
+   const r=await edManagerRequest('customer-lookup',{token:edManagerSession.token,phone});
+   if(!out.isConnected||input.value.trim()!==phone)return;
+   if(!r.cliente){out.textContent='No se encontró un cliente con ese teléfono.';return}
+   const c=r.cliente;
+   out.replaceChildren();
+   const card=document.createElement('div');card.className='panel';
+   const title=document.createElement('h3');title.textContent=c.nombre||'Cliente';card.appendChild(title);
+   for(const [label,value] of [['Cliente n.º',c.numero],['Teléfono',c.telefono],['Municipio',c.municipio],['Barrio',c.barrio],['Dirección habitual',c.direccion]]){
+    if(value===null||value===undefined||value==='')continue;
+    const line=document.createElement('p');line.textContent=label+': '+value;card.appendChild(line);
+   }
+   out.appendChild(card);
+  }catch(e){if(out.isConnected)out.textContent=e.message||'No se pudo buscar el cliente.'}
+  finally{if(button.isConnected)button.disabled=false}
+ };
+ input.addEventListener('input',()=>{out.replaceChildren()});
 }
 function edManagerOrdersRender(host,r){
  const states={pendiente:'Pendiente',confirmado:'Confirmado',en_preparacion:'En preparación',en_reparto:'En reparto',entregado:'Entregado',cancelado:'Cancelado'};
