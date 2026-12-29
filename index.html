@@ -879,8 +879,8 @@ let edInventoryLoaded=false,edInventoryQueue=Promise.resolve(),edInventorySnapsh
 const ED_CONDITIONS={nuevo:{label:'NUEVO',color:'#15803D'},grado_a:{label:'USADO · GRADO A',color:'#276A82'},usado:{label:'USADO',color:'#64748B'},reacondicionado:{label:'REACONDICIONADO',color:'#55538A'}};
 function edConditionBadge(p){const c=ED_CONDITIONS[p.condition];return c?'<span class="ed-condition-badge" style="background:'+c.color+'">'+c.label+'</span>':''}
 function edConditionOptions(selected){return '<option value="">Sin especificar</option>'+Object.entries(ED_CONDITIONS).map(([key,c])=>'<option value="'+key+'" '+(selected===key?'selected':'')+'>'+c.label+'</option>').join('')}
-function edFromRow(p){return {id:Number(p.id),name:p.nombre||'',cat:p.categoria||'',price:Number(p.precio_usd||0),qty:p.origen_producto==='proveedor'?null:p.cantidad,origen_producto:p.origen_producto||'propio',disponible:p.disponible!==false,desc:p.descripcion||'',tech:p.especificaciones||{},photos:Array.isArray(p.imagenes)?p.imagenes:[],icon:'📦',archivado:p.archivado===true,colors:Array.isArray(p.variantes_color)?p.variantes_color:[],freeShipping:p.especificaciones?.__freeShipping===true,deliveryTariffType:p.especificaciones?.__deliveryTariffType==='special'?'special':'normal',condition:ED_CONDITIONS[p.especificaciones?.__condition]?p.especificaciones.__condition:''};}
-function edToRow(p){return {id:p.id,nombre:p.name,marca:'',modelo:'',descripcion:p.desc||'',categoria:p.cat,precio_usd:p.price,cantidad:p.origen_producto==='proveedor'?0:(p.qty??0),disponible:p.disponible!==false,imagenes:p.photos||[],especificaciones:{...(p.tech||{}),__freeShipping:p.freeShipping===true,__deliveryTariffType:p.deliveryTariffType==='special'?'special':'normal',__condition:ED_CONDITIONS[p.condition]?p.condition:null},origen_producto:p.origen_producto||'propio',archivado:p.archivado===true,variantes_color:p.colors||[],updated_at:new Date().toISOString()};}
+function edFromRow(p){return {id:Number(p.id),name:p.nombre||'',marca:p.marca||'',modelo:p.modelo||'',cat:p.categoria||'',price:Number(p.precio_usd||0),qty:p.origen_producto==='proveedor'?null:p.cantidad,origen_producto:p.origen_producto||'propio',disponible:p.disponible!==false,desc:p.descripcion||'',tech:p.especificaciones||{},photos:Array.isArray(p.imagenes)?p.imagenes:[],icon:'📦',archivado:p.archivado===true,colors:Array.isArray(p.variantes_color)?p.variantes_color:[],freeShipping:p.especificaciones?.__freeShipping===true,deliveryTariffType:p.especificaciones?.__deliveryTariffType==='special'?'special':'normal',condition:ED_CONDITIONS[p.especificaciones?.__condition]?p.especificaciones.__condition:''};}
+function edToRow(p){return {id:p.id,nombre:p.name,marca:p.marca||'',modelo:p.modelo||'',descripcion:p.desc||'',categoria:p.cat,precio_usd:p.price,cantidad:p.origen_producto==='proveedor'?0:(p.qty??0),disponible:p.disponible!==false,imagenes:p.photos||[],especificaciones:{...(p.tech||{}),__freeShipping:p.freeShipping===true,__deliveryTariffType:p.deliveryTariffType==='special'?'special':'normal',__condition:ED_CONDITIONS[p.condition]?p.condition:null},origen_producto:p.origen_producto||'propio',archivado:p.archivado===true,variantes_color:p.colors||[],updated_at:new Date().toISOString()};}
 let edInventoryLoadGeneration=0;
 async function edLoadInventory(){
  const generation=++edInventoryLoadGeneration;
@@ -1508,7 +1508,8 @@ async function edManagerOrderReview(){
 }
 function edManagerOrderReviewScreen(){
  const d=edManagerOrderDraft,products=d.items.map(x=>edManagerOrderProduct(x.id));
- const total=d.items.reduce((n,l,i)=>n+Number(products[i]?.price||0)*l.qty,0);
+ d.reviewPrices=products.map(p=>Number(p?.price||0));
+ const total=d.items.reduce((n,l,i)=>n+d.reviewPrices[i]*l.qty,0);
  const km=Math.round(Math.max(...d.route.routes.map(r=>r.km)));
  const quote=edStagingDeliveryQuote(products,d.route.routes,{normalCupPerKm:200,specialCupPerKm:null});
  const free=products.every(p=>p?.freeShipping===true);
@@ -1534,7 +1535,7 @@ async function edManagerOrderSubmit(){
  const d=edManagerOrderDraft,button=document.getElementById('edMoSubmit'),out=document.getElementById('edMoSubmitStatus');if(!d||!button)return;
  if(!d.pending)d.pending={idempotencyKey:d.key,buyerName:d.buyerName,buyerPhone:d.buyerPhone,recipientName:d.other?d.recipientName:d.buyerName,
  deliveryPhone:d.other?d.deliveryPhone:d.buyerPhone,province:d.province,municipality:d.municipality,neighborhood:d.neighborhood,
- address:d.address,references:d.references,paymentMethod:d.paymentMethod,items:d.items.map(x=>({...x}))};
+ address:d.address,references:d.references,paymentMethod:d.paymentMethod,items:d.items.map((x,i)=>({...x,price:d.reviewPrices[i]}))};
  sessionStorage.setItem('ed_manager_pending_order_'+edManagerProfile.numero,d.key);
  button.disabled=true;out.textContent='Guardando pedido…';
  try{
