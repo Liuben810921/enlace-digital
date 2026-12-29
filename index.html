@@ -1563,6 +1563,11 @@ async function edManagerOrderReview(){
   d.route=routes;edManagerOrderReviewScreen();
  }catch(e){if(out.isConnected)out.textContent=e.message}finally{if(button.isConnected)button.disabled=false}
 }
+function edManagerOrderProduct(id){
+ const product=state.products.find(p=>String(p.id)===String(id));
+ if(!product)throw new Error('Un producto del carrito ya no está disponible. Revisa el carrito.');
+ return product;
+}
 function edManagerOrderReviewScreen(){
  const d=edManagerOrderDraft,products=d.items.map(x=>edManagerOrderProduct(x.id));
  d.reviewPrices=products.map(p=>Number(p?.price||0));
