@@ -101,6 +101,40 @@ Deno.serve(async (req: Request) => {
     return reply(req, 201, { gestor: data, token, expires_in: 2592000 });
   }
 
+
+  if (action === "dashboard") {
+    const token = String(body.token || "");
+    if (!/^[0-9a-f]{64}$/.test(token)) return reply(req, 401, { error: "Sesión no válida." });
+    const { data: gestor, error: sessionError } = await db.rpc("ed_gestor_sesion_privada", { p_token_hash: await sha(token), p_revocar: false });
+    if (sessionError) return reply(req, 503, { error: "No se pudo verificar la sesión." });
+    if (!gestor) return reply(req, 401, { error: "La sesión caducó o está suspendida." });
+    const offset = Number(body.offset || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return reply(req, 400, { error: "Página inválida." });
+    const [metrics, orders] = await Promise.all([
+      db.rpc("ed_gestor_metricas_servicio"),
+      db.from("pedidos_prueba_centrales").select("id,codigo,estado,creado_en,venta_confirmada_en,total_usd,articulos,entrega_municipio,entrega_barrio,entrega_direccion", { count: "exact" })
+        .eq("gestor_numero", gestor.numero).order("creado_en", { ascending: false }).range(offset, offset + 49)
+    ]);
+    if (metrics.error || orders.error) return reply(req, 503, { error: "No se pudieron cargar las estadísticas o pedidos." });
+    const mine = (metrics.data || []).find((g: { numero: number }) => Number(g.numero) === Number(gestor.numero));
+    return reply(req, 200, { gestor: mine || gestor, pedidos: orders.data || [], total_pedidos: orders.count || 0, offset });
+  }
+  if (action === "admin-order-sale") {
+    let admin;
+    try { admin = await readAdmin(req); } catch { return reply(req, 503, { error: "No se pudo verificar la autorización." }); }
+    if (!admin) return reply(req, 403, { error: "Se requiere autorización administrativa." });
+    const id = String(body.id || "");
+    const manager = body.gestor_numero === null ? null : Number(body.gestor_numero);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+        (manager !== null && (!Number.isSafeInteger(manager) || manager < 1)) || typeof body.vendida !== "boolean")
+      return reply(req, 400, { error: "Datos de asignación inválidos." });
+    const { error } = await db.rpc("ed_gestor_pedido_accion_servicio", {
+      p_id: id, p_gestor: manager, p_vendida: body.vendida, p_admin: admin.id
+    });
+    if (error) return reply(req, 400, { error: "No se pudo guardar. Comprueba el gestor, el estado del pedido y los permisos." });
+    return reply(req, 200, { saved: true });
+  }
+
   const token = String(body.token || "");
   if (action === "profile" || action === "logout" || action === "change-password") {
     if (!/^[0-9a-f]{64}$/.test(token)) return reply(req, 401, { error: "Sesión no válida." });
@@ -129,9 +163,7 @@ Deno.serve(async (req: Request) => {
     catch { return reply(req, 503, { error: "No se pudo comprobar la autorización administrativa. Inténtalo nuevamente." }); }
     if (!admin) return reply(req, 403, { error: "Se requiere una cuenta administrativa autorizada." });
     if (action === "admin-list") {
-      const { data, error } = await db.from("ed_gestores")
-        .select("numero,nombre,telefono,activo,activado,creado_en,fecha_inicio")
-        .order("numero", { ascending: true });
+      const { data, error } = await db.rpc("ed_gestor_metricas_servicio");
       if (error) return reply(req, 500, { error: "No se pudieron cargar los gestores." });
       return reply(req, 200, { gestores: data || [] });
     }
