@@ -639,41 +639,38 @@ header .ed-identity-button svg{grid-row:1/3}
 </style><style id="ed-mobile-account-beside-cart">
 @media(max-width:750px){
  header .top{
+  --ed-mobile-action-width:clamp(100px,28vw,145px);
   display:grid!important;
-  grid-template-columns:minmax(0,1fr) auto auto!important;
-  grid-template-rows:auto auto!important;
+  grid-template-columns:minmax(0,1fr) var(--ed-mobile-action-width)!important;
+  grid-template-rows:auto auto auto!important;
+  gap:6px 10px!important;
   align-items:center!important;
-  column-gap:7px!important;
-  row-gap:8px!important;
+  padding:10px 14px!important;
  }
  header .top>.brand-identity{
-  grid-column:1!important;grid-row:1!important;
-  min-width:0!important;max-width:100%!important;
-  justify-content:center!important;
+  grid-column:1!important;grid-row:1 / 3!important;
+  width:100%!important;min-width:0!important;max-width:100%!important;
+  justify-content:flex-start!important;
+  overflow:hidden!important;
  }
- header .top>.ed-identity-button{
-  grid-column:2!important;grid-row:1!important;
-  justify-self:end!important;align-self:center!important;
-  width:auto!important;max-width:clamp(92px,24vw,145px)!important;
-  min-width:0!important;min-height:42px!important;
-  padding:6px 8px!important;gap:5px!important;
+ header .top>.brand-identity .ed-approved-logo{
+  display:block!important;width:100%!important;max-width:300px!important;
+  height:auto!important;transform:none!important;
+  object-fit:contain!important;
  }
+ header .top>.ed-identity-button,
  header .top>.ed-cart-headbtn{
-  grid-column:3!important;grid-row:1!important;
-  justify-self:end!important;align-self:center!important;
-  width:auto!important;min-width:58px!important;
+  grid-column:2!important;justify-self:stretch!important;align-self:center!important;
+  width:100%!important;min-width:0!important;max-width:100%!important;
+  min-height:42px!important;padding:6px 8px!important;
  }
+ header .top>.ed-identity-button{grid-row:1!important;gap:5px!important}
+ header .top>.ed-cart-headbtn{grid-row:2!important}
  header .top>.search{
-  grid-column:1/-1!important;grid-row:2!important;
-  order:unset!important;width:100%!important;min-width:0!important;
-  flex-basis:auto!important;
+  grid-column:1 / -1!important;grid-row:3!important;
+  order:unset!important;width:100%!important;min-width:0!important;flex-basis:auto!important;
  }
- #edIdentityLabel{font-size:clamp(10px,3.1vw,12px)!important}
-}
-@media(max-width:380px){
- header .top{grid-template-columns:minmax(0,1fr) auto auto!important;column-gap:5px!important}
- header .top>.ed-identity-button{max-width:98px!important;padding:5px 6px!important}
- header .top>.ed-cart-headbtn{min-width:52px!important;padding:8px!important}
+ #edIdentityLabel{font-size:clamp(10px,3.1vw,13px)!important}
 }
 </style></head><body><header><div class="top"><div class="brand-identity"><img class="ed-approved-logo" src="ENLACE_DIGITAL_HORIZONTAL.png" alt="ENLACE DIGITAL Tecnologías — Todo comienza con una conexión." width="1983" height="793" decoding="async" loading="eager" fetchpriority="high"></div><input class="search" id="search" placeholder="Buscar productos, marcas y modelos..." oninput="filter='Todos';showPage('shop');renderShop()"><button type="button" class="headbtn ed-identity-button" id="edIdentityButton" onclick="edIdentityMenu()" aria-label="Mi cuenta"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span id="edIdentityLabel">Mi cuenta</span><small id="edIdentityRoleLabel" hidden></small></button><button class="headbtn ed-cart-headbtn" onclick="openCart()">🛒 <span id="cartcount">0</span></button></div></header>
 <main class="wrap"><div id="shop"><section class="hero"><div><span class="pill">Bienvenido a ENLACE DIGITAL</span><h1>Todo comienza<br>con una <em>conexión.</em></h1><p>Tecnología, productos y soluciones a tu alcance. Atención profesional y confianza en cada conexión.</p><button class="primary" onclick="document.getElementById('aboutDialog').showModal()">Conoce ENLACE DIGITAL →</button><button class="about-link" type="button" onclick="document.getElementById(&quot;aboutDialog&quot;).showModal()">Quiénes somos · Nuestra filosofía ↗</button></div><div class="premium-products photo-showcase" aria-hidden="true"><div class="photo-glow"></div><img class="showcase-laptop" src="https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=900&auto=format&fit=crop&q=85" alt="" loading="eager"><img class="showcase-phone" src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500&auto=format&fit=crop&q=85" alt="" loading="eager"><div class="showcase-caption">TECNOLOGÍA QUE TE ACOMPAÑA</div></div></section><div class="sectiontitle" id="catalog"><h2>Compra por categoría</h2><button class="category-launch" onclick="openCategories()" aria-label="Ver todos los departamentos">☷ Ver departamentos</button></div><div class="cats" id="categories"></div><div class="sectiontitle" id="homeProductHeading"><h2>Productos disponibles</h2><span id="resultcount" class="small"></span></div><div class="products" id="products"></div><section id="homeBenefits" style="margin-top:35px" class="panel"><h3>Encuentra lo que buscas, sin complicaciones</h3><p class="muted">Explora las categorías, compara características y añade tus productos favoritos al carrito.</p><p class="note">Prototipo ilustrativo: los productos, las imágenes y los precios no constituyen ofertas reales.</p></section><div id="departmentView"><div class="dept-header"><div class="dept-heading-row"><button class="dept-back" onclick="chooseCategory('Todos')" aria-label="Regresar a todas las categorías">← Categorías</button><h1 id="deptName"></h1></div></div><div class="products" id="deptProducts"></div></div></div>
