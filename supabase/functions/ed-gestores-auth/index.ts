@@ -54,9 +54,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: responseHeaders(req.headers.get("origin")) });
   if (req.method !== "POST") return reply(req, 405, { error: "Método no permitido." });
   const length = Number(req.headers.get("content-length") || "0");
-  if (length > 4096) return reply(req, 413, { error: "Solicitud demasiado grande." });
+  if (length > 16384) return reply(req, 413, { error: "Solicitud demasiado grande." });
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return reply(req, 400, { error: "Solicitud no válida." }); }
+  try { const raw = await req.text(); if (new TextEncoder().encode(raw).length > 16384) return reply(req, 413, { error: "Solicitud demasiado grande." }); body = JSON.parse(raw); if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(); } catch { return reply(req, 400, { error: "Solicitud no válida." }); }
   const action = String(body.action || "");
 
   if (action === "login" || action === "activate") {
@@ -103,7 +103,66 @@ Deno.serve(async (req: Request) => {
 
 
   if (action === "dashboard") {
+  
+  if (action === "customer-lookup" || action === "order-create" || action === "order-status") {
     const token = String(body.token || "");
+    if (!/^[0-9a-f]{64}$/.test(token)) return reply(req, 401, { error: "Sesión de gestor inválida." });
+    const hash = await sha(token);
+    const session = await db.rpc("ed_gestor_sesion_privada", { p_token_hash: hash, p_revocar: false });
+    if (session.error || !session.data?.numero) return reply(req, 401, { error: "La sesión de gestor ha caducado." });
+    if (!(await rateLimit("gestor-orders:" + hash, 30, 60))) return reply(req, 429, { error: "Espera un momento antes de volver a intentarlo." });
+    if (action === "order-status") {
+      const key = String(body.key || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) return reply(req, 400, { error: "Identificador inválido." });
+      const found = await db.from("pedidos_prueba_centrales").select("id,codigo,estado").eq("gestor_numero", session.data.numero).eq("idempotency_key", key).maybeSingle();
+      if (found.error) return reply(req, 503, { error: "No se pudo consultar el pedido." });
+      return reply(req, 200, { order: found.data ? { id: found.data.id, code: found.data.codigo, status: found.data.estado } : null });
+    }
+    if (action === "customer-lookup") {
+      const phone = normalizePhone(body.phone);
+      if (!phone) return reply(req, 400, { error: "Teléfono inválido." });
+      const result = await db.rpc("ed_gestor_cliente_buscar_servicio", { p_hash: hash, p_telefono: phone });
+      if (result.error) return reply(req, 409, { error: "No se pudo identificar el cliente. Solicita revisión administrativa." });
+      return reply(req, 200, { cliente: result.data });
+    }
+    const input = body.order as any;
+    const key = String(input?.idempotencyKey || "");
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!input || !uuid.test(key) || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20)
+      return reply(req, 400, { error: "Pedido inválido." });
+    const buyerPhone = normalizePhone(input.buyerPhone), deliveryPhone = normalizePhone(input.deliveryPhone);
+    if (!buyerPhone || !deliveryPhone) return reply(req, 400, { error: "Revisa los teléfonos del cliente y destinatario." });
+    const ids = [...new Set<string>(input.items.map((x: any) => String(x?.id || "")))];
+    if (ids.some(id => !/^[0-9]{1,18}$/.test(id))) return reply(req, 400, { error: "Productos inválidos." });
+    const previous = await db.from("pedidos_prueba_centrales").select("id,codigo,estado")
+      .eq("gestor_numero", session.data.numero).eq("idempotency_key", key).maybeSingle();
+    if (previous.error) return reply(req, 503, { error: "No se pudo comprobar el pedido." });
+    if (previous.data) return reply(req, 200, { order: { id: previous.data.id, code: previous.data.codigo, status: previous.data.estado } });
+    const destination = { province: input.province, municipality: input.municipality, neighborhood: input.neighborhood || "", address: input.address, references: input.references || "" };
+    if (destination.province !== "La Habana" || typeof destination.address !== "string" || destination.address.trim().length < 8)
+      return reply(req, 400, { error: "Completa la dirección de entrega en La Habana." });
+    let route: any;
+    try {
+      const response = await fetch(url + "/functions/v1/ed-geoapify-routing", {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_ANON_KEY") || "", Authorization: "Bearer " + token, Origin: "https://liuben810921.github.io" },
+        body: JSON.stringify({ purpose: "manager-quote", destination, productIds: ids })
+      });
+      route = await response.json();
+      if (!response.ok || !["RUTAS_VIALES_REALES","RUTAS_VIALES_APROXIMADAS"].includes(route.status) ||
+          !Array.isArray(route.routes) || ids.some(id => !route.routes.some((r: any) => Array.isArray(r.productIds) && r.productIds.includes(id) && Number.isFinite(r.km))))
+        return reply(req, 409, { error: "No se pudo verificar la ruta y el almacén de todos los productos. Revisa la dirección e inténtalo nuevamente." });
+    } catch { return reply(req, 503, { error: "El servicio de mensajería no respondió. Conserva el pedido y reintenta." }); }
+    const result = await db.rpc("ed_gestor_crear_pedido_servicio", {
+      p_hash: hash, p_input: { ...input, buyerPhone, deliveryPhone }, p_routes: route.routes
+    });
+    if (result.error) {
+      console.error("Manager order rejected", result.error.code);
+      return reply(req, 409, { error: "No se pudo guardar. Revisa los datos, la disponibilidad y posibles clientes duplicados." });
+    }
+    return reply(req, 201, { order: result.data });
+  }
+
+  const token = String(body.token || "");
     if (!/^[0-9a-f]{64}$/.test(token)) return reply(req, 401, { error: "Sesión no válida." });
     const { data: gestor, error: sessionError } = await db.rpc("ed_gestor_sesion_privada", { p_token_hash: await sha(token), p_revocar: false });
     if (sessionError) return reply(req, 503, { error: "No se pudo verificar la sesión." });
